@@ -1,6 +1,7 @@
 
 import streamlit as st
 
+from history_dashboard import show_history
 from overview_dashboard import show_overview
 from earthquake_dashboard import show_earthquakes
 from weather_dashboard import show_weather
@@ -18,7 +19,13 @@ st.caption("Emergency Response Intelligence System")
 
 page = st.radio(
     "Navigation",
-    ["Overview", "Earthquakes", "Weather Alerts", "Wildfires"],
+    [
+        "Overview",
+        "Earthquakes",
+        "Weather Alerts",
+        "Wildfires",
+        "Historical Intelligence"
+    ],
     horizontal=True,
     label_visibility="collapsed",
     key="main_navigation"
@@ -36,6 +43,9 @@ elif page == "Weather Alerts":
 
 elif page == "Wildfires":
     show_wildfires()
+
+elif page == "Historical Intelligence":
+    show_history()
 
 
 st.caption("AEGIS | Educational prototype")

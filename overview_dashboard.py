@@ -1,3 +1,7 @@
+
+from incident_storage import save_incidents
+from database import create_tables
+from sqlalchemy.exc import SQLAlchemyError
 import pydeck as pdk
 import streamlit as st
 import pandas as pd
@@ -8,7 +12,17 @@ from incidents import load_incidents
 
 @st.cache_data(ttl=300)
 def get_incident_data():
-    return load_incidents()
+
+    df, errors = load_incidents()
+
+    try:
+        create_tables()
+        save_incidents(df)
+
+    except SQLAlchemyError as error:
+        errors["Database"] = str(error)
+
+    return df, errors
 
 
 def show_overview():

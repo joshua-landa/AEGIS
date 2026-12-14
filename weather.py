@@ -34,7 +34,8 @@ def load_weather():
             "end_time": properties["expires"],
             "source": "NWS",
             "geometry": alert.get("geometry"),
-            "affected_zones": properties.get("affectedZones", [])
+            "affected_zones": properties.get("affectedZones", []),
+            "id": alert["id"],
         })
 
     return pd.DataFrame(records)

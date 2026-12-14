@@ -21,7 +21,8 @@ def load_earthquakes():
             "latitude": coordinates[1],
             "longitude": coordinates[0],
             "depth_km": coordinates[2],
-            "time": properties["time"]
+            "time": properties["time"],
+            "id": earthquake["id"],
         })
 
     return pd.DataFrame(records)

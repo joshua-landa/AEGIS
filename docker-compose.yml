@@ -1,0 +1,26 @@
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: aegis_postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: aegis_db
+
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    volumes:
+      - aegis_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U aegis -d aegis_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  aegis_data:

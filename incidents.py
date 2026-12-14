@@ -26,6 +26,7 @@ COLUMNS = [
 def normalize_earthquakes(df):
 
     records = pd.DataFrame({
+        "incident_key": "USGS:" + df["id"].astype(str),
         "type": "Earthquake",
         "title": "Earthquake",
         "location": df["location"],
@@ -38,7 +39,7 @@ def normalize_earthquakes(df):
             df["time"], unit="ms",
             utc=True, errors="coerce"
         ),
-        "source": "USGS"
+        "source": "USGS",
     })
 
     return records
@@ -48,6 +49,7 @@ def normalize_earthquakes(df):
 def normalize_weather(df):
 
     records = pd.DataFrame({
+        "incident_key": "NWS:" + df["id"].astype(str),
         "type": "Weather",
         "title": df["event"],
         "location": df["location"],
@@ -62,7 +64,7 @@ def normalize_weather(df):
         ),
         "source": "NWS",
         "geometry": df["geometry"],
-        "affected_zones": df["affected_zones"]
+        "affected_zones": df["affected_zones"],
     })
 
     return records
@@ -84,7 +86,8 @@ def normalize_wildfires(df):
             df["date"],
             utc=True, errors="coerce"
         ),
-        "source": "NASA EONET"
+        "source": "NASA EONET",
+        "incident_key": "NASA:" + df["id"].astype(str),
     })
 
     return records
