@@ -16,7 +16,6 @@ st.set_page_config(
 st.title("AEGIS")
 st.caption("Emergency Response Intelligence System")
 
-
 page = st.radio(
     "Navigation",
     [

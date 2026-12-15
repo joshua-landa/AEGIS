@@ -1,4 +1,6 @@
 import math
+from location_search import get_state_pattern
+from fastapi.middleware.cors import CORSMiddleware
 from priority import calculate_priority, get_priority_level
 from fastapi import Query
 from typing import Literal
@@ -15,6 +17,16 @@ app = FastAPI(
     version="1.0.0"
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+    allow_credentials=False,
+    allow_methods=["GET"],
+    allow_headers=["*"]
+)
 
 @app.get("/")
 def root():
@@ -103,22 +115,42 @@ def get_incidents(
         conditions.append("type = :incident_type")
         params["incident_type"] = incident_type
 
-    # Search location and incident title
+    
+    # Intelligent location and incident search
     search = search.strip()
 
     if search:
-        conditions.append("""
-            (
-                STRPOS(LOWER(location), LOWER(:search)) > 0
-                OR
-                STRPOS(LOWER(title), LOWER(:search)) > 0
-            )
-        """)
 
-        params["search"] = search
+        state_pattern = get_state_pattern(search)
+
+        if state_pattern:
+
+            conditions.append(
+                "location ~* :state_pattern"
+            )
+
+            params["state_pattern"] = state_pattern
+
+        else:
+
+            conditions.append("""
+                (
+                    STRPOS(
+                        LOWER(location),
+                        LOWER(:search)
+                    ) > 0
+                    OR
+                    STRPOS(
+                        LOWER(title),
+                        LOWER(:search)
+                    ) > 0
+                )
+            """)
+
+            params["search"] = search
 
     where_clause = ""
-
+    
     if conditions:
         where_clause = "WHERE " + " AND ".join(conditions)
 
@@ -185,6 +217,7 @@ def get_incidents(
             detail="Unable to retrieve incidents"
         )
 
+
 @app.get("/incidents/map")
 def get_map_data():
 
@@ -197,55 +230,86 @@ def get_map_data():
             latitude,
             longitude,
             geometry,
+            affected_zones,
             severity,
             magnitude,
             source
         FROM incidents;
     """)
 
+    cache_query = text("""
+        SELECT zone_url, geometry
+        FROM weather_zone_cache
+        WHERE geometry IS NOT NULL;
+    """)
+
     try:
 
         with engine.connect() as connection:
+
             results = connection.execute(
                 query
             ).mappings().all()
+
+            cached_zones = connection.execute(
+                cache_query
+            ).mappings().all()
+
+        zone_lookup = {
+            row["zone_url"]: row["geometry"]
+            for row in cached_zones
+        }
 
         features = []
 
         for row in results:
 
+            geometries = []
             geometry = row["geometry"]
 
-            # Use existing geographic boundaries
+            # Use original incident geometry
             if isinstance(geometry, dict):
 
-                if geometry.get("type") not in [
+                if geometry.get("type") in [
                     "Polygon", "MultiPolygon", "Point"
                 ]:
-                    continue
+                    geometries.append(geometry)
 
-            # Otherwise use geographic coordinates
-            elif (
-                row["latitude"] is not None
-                and row["longitude"] is not None
-            ):
+            # Recover missing weather boundaries
+            if not geometries and row["type"] == "Weather":
+
+                zones = row["affected_zones"]
+
+                if isinstance(zones, list):
+
+                    for url in dict.fromkeys(zones):
+
+                        cached = zone_lookup.get(url)
+
+                        if isinstance(cached, dict):
+
+                            if cached.get("type") in [
+                                "Polygon", "MultiPolygon"
+                            ]:
+                                geometries.append(cached)
+
+            # Fall back to latitude and longitude
+            if not geometries:
 
                 lat = row["latitude"]
                 lon = row["longitude"]
 
-                if not (
-                    -90 <= lat <= 90
-                    and -180 <= lon <= 180
-                ):
-                    continue
+                if lat is not None and lon is not None:
 
-                geometry = {
-                    "type": "Point",
-                    "coordinates": [lon, lat]
-                }
+                    if (
+                        -90 <= lat <= 90
+                        and -180 <= lon <= 180
+                    ):
 
-            else:
-                continue
+                        geometries.append({
+                            "type": "Point",
+                            "coordinates": [lon, lat]
+                        })
 
             magnitude = row["magnitude"]
 
@@ -253,19 +317,21 @@ def get_map_data():
                 if not math.isfinite(magnitude):
                     magnitude = None
 
-            features.append({
-                "type": "Feature",
-                "geometry": geometry,
-                "properties": {
-                    "incident_key": row["incident_key"],
-                    "type": row["type"],
-                    "title": row["title"],
-                    "location": row["location"],
-                    "severity": row["severity"],
-                    "magnitude": magnitude,
-                    "source": row["source"]
-                }
-            })
+            for geometry in geometries:
+
+                features.append({
+                    "type": "Feature",
+                    "geometry": geometry,
+                    "properties": {
+                        "incident_key": row["incident_key"],
+                        "type": row["type"],
+                        "title": row["title"],
+                        "location": row["location"],
+                        "severity": row["severity"],
+                        "magnitude": magnitude,
+                        "source": row["source"]
+                    }
+                })
 
         return {
             "type": "FeatureCollection",
@@ -355,4 +421,38 @@ def get_priority_incidents(
         raise HTTPException(
             status_code=503,
             detail="Unable to retrieve priority incidents"
+        )
+
+
+@app.get("/analytics/history")
+def get_historical_analytics():
+
+    query = text("""
+        SELECT
+            (first_seen AT TIME ZONE 'UTC')::date AS date,
+            type,
+            COUNT(*) AS count
+        FROM incidents
+        GROUP BY date, type
+        ORDER BY date, type;
+    """)
+
+    try:
+
+        with engine.connect() as connection:
+            results = connection.execute(
+                query
+            ).mappings().all()
+
+        return {
+            "history": [
+                dict(row) for row in results
+            ]
+        }
+
+    except SQLAlchemyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve historical analytics"
         )

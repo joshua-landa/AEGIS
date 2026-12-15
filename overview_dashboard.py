@@ -123,6 +123,7 @@ def show_overview():
         st.rerun()
 
    
+    
     # Apply filters
     filtered = df[
         df["type"].isin(selected_types)
@@ -141,6 +142,9 @@ def show_overview():
                 na=False, regex=False
             )
         ]
+
+    # Map colors
+
 
     # Map colors
 
@@ -271,7 +275,7 @@ def show_overview():
     )
 
     show_priority_feed(filtered)
-    
+
     # Incident distribution
     st.subheader("Incident Distribution")
 

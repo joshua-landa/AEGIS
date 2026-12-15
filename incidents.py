@@ -74,6 +74,7 @@ def normalize_weather(df):
 def normalize_wildfires(df):
 
     records = pd.DataFrame({
+        "incident_key": "NASA:" + df["id"].astype(str),
         "type": "Wildfire",
         "title": df["title"],
         "location": df["title"],
@@ -87,7 +88,6 @@ def normalize_wildfires(df):
             utc=True, errors="coerce"
         ),
         "source": "NASA EONET",
-        "incident_key": "NASA:" + df["id"].astype(str),
     })
 
     return records
