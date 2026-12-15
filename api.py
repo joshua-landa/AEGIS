@@ -1,0 +1,358 @@
+import math
+from priority import calculate_priority, get_priority_level
+from fastapi import Query
+from typing import Literal
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from database import engine
+
+
+app = FastAPI(
+    title="AEGIS Intelligence API",
+    description="Emergency Response Intelligence System",
+    version="1.0.0"
+)
+
+
+@app.get("/")
+def root():
+
+    return {
+        "application": "AEGIS",
+        "version": "1.0.0",
+        "status": "online"
+    }
+
+
+@app.get("/health")
+def health_check():
+
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        return {
+            "api": "online",
+            "database": "connected"
+        }
+
+    except SQLAlchemyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable"
+        )
+
+
+@app.get("/statistics")
+def get_statistics():
+
+    query = text("""
+        SELECT type, COUNT(*) AS count
+        FROM incidents
+        GROUP BY type;
+    """)
+
+    try:
+        with engine.connect() as connection:
+
+            results = connection.execute(
+                query
+            ).mappings().all()
+
+        counts = {
+            row["type"]: row["count"]
+            for row in results
+        }
+
+        return {
+            "total": sum(counts.values()),
+            "earthquakes": counts.get("Earthquake", 0),
+            "weather": counts.get("Weather", 0),
+            "wildfires": counts.get("Wildfire", 0)
+        }
+
+    except SQLAlchemyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve statistics"
+        )
+
+@app.get("/incidents")
+def get_incidents(
+
+    incident_type: Literal[
+        "Earthquake", "Weather", "Wildfire"
+    ] | None = None,
+
+    search: str = "",
+
+    limit: int = Query(50, ge=1, le=500),
+
+    offset: int = Query(0, ge=0)
+):
+
+    conditions = []
+    params = {}
+
+    # Filter by incident type
+    if incident_type:
+        conditions.append("type = :incident_type")
+        params["incident_type"] = incident_type
+
+    # Search location and incident title
+    search = search.strip()
+
+    if search:
+        conditions.append("""
+            (
+                STRPOS(LOWER(location), LOWER(:search)) > 0
+                OR
+                STRPOS(LOWER(title), LOWER(:search)) > 0
+            )
+        """)
+
+        params["search"] = search
+
+    where_clause = ""
+
+    if conditions:
+        where_clause = "WHERE " + " AND ".join(conditions)
+
+    # Count matching incidents
+    count_query = text(f"""
+        SELECT COUNT(*)
+        FROM incidents
+        {where_clause};
+    """)
+
+    # Retrieve incident records
+    query = text(f"""
+        SELECT
+            incident_key,
+            type,
+            title,
+            location,
+            latitude,
+            longitude,
+            severity,
+            magnitude,
+            magnitude_unit,
+            timestamp,
+            source,
+            first_seen,
+            last_seen
+        FROM incidents
+        {where_clause}
+        ORDER BY timestamp DESC NULLS LAST, incident_key
+        LIMIT :limit OFFSET :offset;
+    """)
+
+    try:
+
+        with engine.connect() as connection:
+
+            total = connection.execute(
+                count_query, params
+            ).scalar()
+
+            results = connection.execute(
+                query,
+                {
+                    **params,
+                    "limit": limit,
+                    "offset": offset
+                }
+            ).mappings().all()
+
+        return {
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "returned": len(results),
+            "incidents": [
+                dict(row) for row in results
+            ]
+        }
+
+    except SQLAlchemyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve incidents"
+        )
+
+@app.get("/incidents/map")
+def get_map_data():
+
+    query = text("""
+        SELECT
+            incident_key,
+            type,
+            title,
+            location,
+            latitude,
+            longitude,
+            geometry,
+            severity,
+            magnitude,
+            source
+        FROM incidents;
+    """)
+
+    try:
+
+        with engine.connect() as connection:
+            results = connection.execute(
+                query
+            ).mappings().all()
+
+        features = []
+
+        for row in results:
+
+            geometry = row["geometry"]
+
+            # Use existing geographic boundaries
+            if isinstance(geometry, dict):
+
+                if geometry.get("type") not in [
+                    "Polygon", "MultiPolygon", "Point"
+                ]:
+                    continue
+
+            # Otherwise use geographic coordinates
+            elif (
+                row["latitude"] is not None
+                and row["longitude"] is not None
+            ):
+
+                lat = row["latitude"]
+                lon = row["longitude"]
+
+                if not (
+                    -90 <= lat <= 90
+                    and -180 <= lon <= 180
+                ):
+                    continue
+
+                geometry = {
+                    "type": "Point",
+                    "coordinates": [lon, lat]
+                }
+
+            else:
+                continue
+
+            magnitude = row["magnitude"]
+
+            if magnitude is not None:
+                if not math.isfinite(magnitude):
+                    magnitude = None
+
+            features.append({
+                "type": "Feature",
+                "geometry": geometry,
+                "properties": {
+                    "incident_key": row["incident_key"],
+                    "type": row["type"],
+                    "title": row["title"],
+                    "location": row["location"],
+                    "severity": row["severity"],
+                    "magnitude": magnitude,
+                    "source": row["source"]
+                }
+            })
+
+        return {
+            "type": "FeatureCollection",
+            "features": features
+        }
+
+    except SQLAlchemyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve geographic data"
+        )
+
+
+@app.get("/incidents/priority")
+def get_priority_incidents(
+
+    limit: int = Query(20, ge=1, le=100),
+
+    minimum_score: int = Query(60, ge=0, le=100)
+
+):
+
+    query = text("""
+        SELECT
+            incident_key,
+            type,
+            title,
+            location,
+            severity,
+            magnitude,
+            timestamp,
+            source
+        FROM incidents
+        WHERE type IN ('Earthquake', 'Weather')
+        ORDER BY timestamp DESC NULLS LAST;
+    """)
+
+    try:
+
+        with engine.connect() as connection:
+            results = connection.execute(
+                query
+            ).mappings().all()
+
+        ranked = []
+
+        for row in results:
+
+            incident = dict(row)
+
+            magnitude = incident["magnitude"]
+
+            if magnitude is not None:
+                if not math.isfinite(magnitude):
+                    incident["magnitude"] = None
+
+            score = calculate_priority(incident)
+
+            if score is None:
+                continue
+
+            if score < minimum_score:
+                continue
+
+            incident["priority_score"] = score
+
+            incident["priority_level"] = (
+                get_priority_level(score)
+            )
+
+            ranked.append(incident)
+
+        ranked.sort(
+            key=lambda incident: incident["priority_score"],
+            reverse=True
+        )
+
+        return {
+            "total": len(ranked),
+            "returned": min(limit, len(ranked)),
+            "incidents": ranked[:limit]
+        }
+
+    except SQLAlchemyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve priority incidents"
+        )

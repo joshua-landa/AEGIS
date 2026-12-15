@@ -1,4 +1,5 @@
-
+from priority_dashboard import show_priority_feed
+from priority import add_priority_scores
 from incident_storage import save_incidents
 from database import create_tables
 from sqlalchemy.exc import SQLAlchemyError
@@ -31,6 +32,15 @@ def show_overview():
 
     df, errors = get_incident_data()
     df = df.copy()
+    df = add_priority_scores(df)
+
+    if "Database" in errors:
+        st.warning("Database synchronization failed.")
+    elif df.empty:
+        st.info("No incidents available to synchronize.")
+    else:
+        st.success("Incidents synchronized with PostgreSQL.")
+
 
     # Data source status
     st.subheader("Data Source Status")
@@ -89,13 +99,39 @@ def show_overview():
         "Search incidents"
     ).strip()
 
+    selected_priorities = st.sidebar.multiselect(
+        "Investigation priority",
+        [
+            "Critical",
+            "High",
+            "Moderate",
+            "Low",
+            "Unclassified"
+        ],
+        default=[
+            "Critical",
+            "High",
+            "Moderate",
+            "Low",
+            "Unclassified"
+        ]
+    )
+
+
     if st.sidebar.button("Refresh All Sources"):
         get_incident_data.clear()
         st.rerun()
 
+   
     # Apply filters
     filtered = df[
         df["type"].isin(selected_types)
+    ].copy()
+
+    filtered = filtered[
+        filtered["priority_level"].isin(
+            selected_priorities
+        )
     ].copy()
 
     if search:
@@ -105,6 +141,8 @@ def show_overview():
                 na=False, regex=False
             )
         ]
+
+    # Map colors
 
     # Map colors
     colors = {
@@ -232,6 +270,8 @@ def show_overview():
         f"of {len(weather_alerts)}"
     )
 
+    show_priority_feed(filtered)
+    
     # Incident distribution
     st.subheader("Incident Distribution")
 
