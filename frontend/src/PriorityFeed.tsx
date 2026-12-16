@@ -1,4 +1,4 @@
-
+import { API_URL } from './config'
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
@@ -7,7 +7,7 @@ import {
   RefreshCw
 } from 'lucide-react'
 
-const API_URL = 'http://127.0.0.1:8001'
+
 
 interface Incident {
   incident_key: string

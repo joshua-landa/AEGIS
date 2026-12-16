@@ -1,3 +1,4 @@
+import { API_URL } from './config'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useEffect, useRef, useState } from 'react'
@@ -12,7 +13,7 @@ import {
   Shield
 } from 'lucide-react'
 
-const API_URL = 'http://127.0.0.1:8001'
+
 
 interface Message {
   role: 'user' | 'assistant'
@@ -99,9 +100,73 @@ body: JSON.stringify({
         }
       )
 
-      if (!response.ok) {
-        throw new Error('Assistant request failed')
+        
+if (!response.ok) {
+
+  let errorMessage: string
+
+  switch (response.status) {
+
+    case 429:
+      errorMessage =
+        'Request limit reached. AEGIS is currently ' +
+        'handling too many requests. Please try again shortly.'
+      break
+
+    case 401:
+    case 403:
+      errorMessage =
+        'Access denied. Please verify your authorization ' +
+        'and sign in again if necessary.'
+      break
+
+    case 413:
+      errorMessage =
+        'Your request is too large. Try shortening ' +
+        'your question or clearing the conversation.'
+      break
+
+    case 422:
+      errorMessage =
+        'Invalid question or conversation history. ' +
+        'Please revise your question and try again.'
+      break
+
+    case 503:
+      errorMessage =
+        'The AI assistant is temporarily unavailable. ' +
+        'Please try again later.'
+      break
+
+    case 502:
+    case 504:
+      errorMessage =
+        'The server connection was interrupted. ' +
+        'Please try again shortly.'
+      break
+
+    default:
+      errorMessage =
+        'Unable to complete the analysis. ' +
+        'Please try again later.'
+  }
+
+  if (!controller.signal.aborted) {
+
+    setMessages(previous => [
+      ...previous,
+      {
+        role: 'assistant',
+        content: errorMessage,
+        error: true
       }
+    ])
+
+  }
+
+  return
+}
+
 
       const data = await response.json()
 

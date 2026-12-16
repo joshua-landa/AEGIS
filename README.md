@@ -6,6 +6,37 @@ AEGIS is a full-stack emergency intelligence platform that integrates public ear
 
 The project explores how fragmented public data can be transformed into actionable situational awareness through an integrated software system. It is an educational portfolio project, not an official emergency response or warning service.
 
+## Live Deployment
+
+**Live demonstration:** [aegis.joshlanda.com](https://aegis.joshlanda.com)
+
+AEGIS is deployed through Cloudflare Tunnel using a
+self-hosted Docker infrastructure.
+
+### Deployment and Security
+
+- Custom domain with HTTPS encryption.
+- Cloudflare Zero Trust email authentication.
+- Nginx reverse proxy with an explicit API endpoint allowlist.
+- Trusted internal proxy configuration.
+- Global and backend API rate limiting.
+- Single-request AI concurrency protection.
+- Restricted read-only AI database access.
+- User-friendly HTTP error handling.
+- External mobile connectivity verified.
+
+### Access and Availability
+
+The live demonstration currently requires authorized
+email authentication. Access can be arranged upon request.
+
+Availability depends on the host workstation being online.
+Visitors currently share a backend rate-limit allowance.
+
+AEGIS is an educational intelligence prototype, not an
+official emergency response or warning service.
+
+
 ## Engineering highlights
 
 | Metric | Verified development snapshot |

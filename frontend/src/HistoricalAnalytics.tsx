@@ -1,4 +1,4 @@
-
+import { API_URL } from './config'
 import { useEffect, useState } from 'react'
 
 import {
@@ -15,7 +15,7 @@ import {
   Cell
 } from 'recharts'
 
-const API_URL = 'http://127.0.0.1:8001'
+
 
 interface HistoryRecord {
   date: string

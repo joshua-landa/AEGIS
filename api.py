@@ -2,6 +2,7 @@ import math
 import logging
 import json
 
+from threading import BoundedSemaphore
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from map_cache import get_cached_map, set_cached_map
@@ -536,7 +537,8 @@ def get_historical_analytics():
             detail="Unable to retrieve historical analytics"
         )
 
-
+# Allow only one active AI request per API process
+assistant_slots = BoundedSemaphore(value=1)
 
 class ConversationMessage(BaseModel):
 
@@ -563,6 +565,7 @@ class AssistantRequest(BaseModel):
     )
 
 
+
 @app.post("/assistant")
 def assistant_endpoint(request: AssistantRequest):
 
@@ -574,15 +577,27 @@ def assistant_endpoint(request: AssistantRequest):
             detail="Question cannot be empty"
         )
 
+    # Reject simultaneous assistant requests
+    if not assistant_slots.acquire(blocking=False):
+
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "AEGIS is currently processing another "
+                "request. Please try again shortly."
+            ),
+            headers={"Retry-After": "10"}
+        )
+
     try:
 
         result = ask_assistant(
-    question,
-    history=[
-        message.model_dump()
-        for message in request.history
-    ]
-)
+            question,
+            history=[
+                message.model_dump()
+                for message in request.history
+            ]
+        )
 
         return {
             "question": question,
@@ -593,9 +608,16 @@ def assistant_endpoint(request: AssistantRequest):
 
     except Exception:
 
-        logging.exception("Assistant request failed")
+        logging.exception(
+            "Assistant request failed"
+        )
 
         raise HTTPException(
             status_code=503,
             detail="AI assistant is currently unavailable"
         )
+
+    finally:
+
+        assistant_slots.release()
+

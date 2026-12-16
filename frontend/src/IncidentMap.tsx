@@ -1,3 +1,4 @@
+import { API_URL } from './config'
 import { useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -5,7 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
 maplibregl.setWorkerUrl(workerUrl)
 
-const API_URL = 'http://127.0.0.1:8001'
+
 
 
 const layers = [
@@ -101,7 +102,7 @@ function IncidentMap({ fixedType }: MapProps) {
 
         const data = await response.json()
 
-        
+
 
         if (controller.signal.aborted) return
 

@@ -1,3 +1,4 @@
+import { API_URL } from './config'
 import Assistant from './Assistant'
 import HistoricalAnalytics from './HistoricalAnalytics'
 import IncidentTable from './IncidentTable'
@@ -19,7 +20,7 @@ import {
 
 import './App.css'
 
-const API_URL = 'http://127.0.0.1:8001'
+
 
 interface Statistics {
   total: number
