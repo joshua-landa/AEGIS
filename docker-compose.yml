@@ -1,5 +1,6 @@
 
 services:
+
   postgres:
     image: postgres:17
     container_name: aegis_postgres
@@ -21,6 +22,75 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  api:
+    build: .
+    container_name: aegis_api
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      OLLAMA_URL: http://host.docker.internal:11434
+
+    ports:
+      - "127.0.0.1:8001:8001"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    command:
+      - sh
+      - -c
+      - >
+        python -c "from database import create_tables;
+        from zone_cache import create_zone_table;
+        create_tables(); create_zone_table()" &&
+        uvicorn api:app --host 0.0.0.0 --port 8001
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  ingestion:
+    build: .
+    container_name: aegis_ingestion
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    command: ["python", "ingestion_service.py"]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: aegis_frontend
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:5173:80"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
 
 volumes:
   aegis_data:

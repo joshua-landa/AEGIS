@@ -1,0 +1,14 @@
+
+[run]
+source = .
+omit =
+    tests/*
+    */tests/*
+    */.venv/*
+    app.py
+    *_dashboard.py
+    benchmark.py
+
+[report]
+show_missing = True
+precision = 2

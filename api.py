@@ -1,4 +1,8 @@
 import math
+import logging
+
+from pydantic import BaseModel, Field
+from assistant import ask_assistant
 from location_search import get_state_pattern
 from fastapi.middleware.cors import CORSMiddleware
 from priority import calculate_priority, get_priority_level
@@ -24,7 +28,7 @@ app.add_middleware(
         "http://127.0.0.1:5173"
     ],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"]
 )
 
@@ -150,7 +154,7 @@ def get_incidents(
             params["search"] = search
 
     where_clause = ""
-    
+
     if conditions:
         where_clause = "WHERE " + " AND ".join(conditions)
 
@@ -455,4 +459,68 @@ def get_historical_analytics():
         raise HTTPException(
             status_code=503,
             detail="Unable to retrieve historical analytics"
+        )
+
+
+
+class ConversationMessage(BaseModel):
+
+    role: str = Field(
+        pattern="^(user|assistant)$"
+    )
+
+    content: str = Field(
+        min_length=1,
+        max_length=4000
+    )
+
+
+class AssistantRequest(BaseModel):
+
+    question: str = Field(
+        min_length=1,
+        max_length=2000
+    )
+
+    history: list[ConversationMessage] = Field(
+        default_factory=list,
+        max_length=12
+    )
+
+
+@app.post("/assistant")
+def assistant_endpoint(request: AssistantRequest):
+
+    question = request.question.strip()
+
+    if not question:
+        raise HTTPException(
+            status_code=422,
+            detail="Question cannot be empty"
+        )
+
+    try:
+
+        result = ask_assistant(
+    question,
+    history=[
+        message.model_dump()
+        for message in request.history
+    ]
+)
+
+        return {
+            "question": question,
+            "answer": result["answer"],
+            "tools_used": result["tools_used"],
+            "model": result["model"]
+        }
+
+    except Exception:
+
+        logging.exception("Assistant request failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail="AI assistant is currently unavailable"
         )

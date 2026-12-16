@@ -97,10 +97,42 @@ function IncidentMap({ fixedType }: MapProps) {
 
         if (controller.signal.aborted) return
 
-        map.addSource('incidents', {
-          type: 'geojson',
-          data
-        })
+       
+map.addSource('incidents', {
+  type: 'geojson',
+  data: {
+    ...data,
+    features: data.features.filter(
+      (feature: maplibregl.MapGeoJSONFeature) =>
+        feature.properties.type === 'Weather'
+    )
+  }
+})
+
+const pointGroups = [
+  { id: 'earthquakes', type: 'Earthquake' },
+  { id: 'wildfires', type: 'Wildfire' }
+]
+
+for (const group of pointGroups) {
+
+  map.addSource(`${group.id}-source`, {
+    type: 'geojson',
+    data: {
+      ...data,
+      features: data.features.filter(
+        (feature: maplibregl.MapGeoJSONFeature) =>
+          feature.properties.type === group.type &&
+          feature.geometry.type === 'Point'
+      )
+    },
+    cluster: true,
+    clusterMaxZoom: 12,
+    clusterRadius: 50
+  })
+
+}
+
 
         // Weather alert polygons
         map.addLayer({
@@ -120,40 +152,141 @@ function IncidentMap({ fixedType }: MapProps) {
         })
 
         // Wildfire markers
-        map.addLayer({
-          id: 'wildfires',
-          type: 'circle',
-          source: 'incidents',
-          filter: [
-            'all',
-            ['==', ['get', 'type'], 'Wildfire'],
-            ['==', ['geometry-type'], 'Point']
-          ],
-          paint: {
-            'circle-color': '#f97316',
-            'circle-radius': 3,
-            'circle-opacity': 0.8
-          }
-        })
+        
+map.addLayer({
+  id: 'wildfires',
+  type: 'circle',
+  source: 'wildfires-source',
+  filter: ['!', ['has', 'point_count']],
+  paint: {
+    'circle-color': '#f97316',
+    'circle-radius': 3,
+    'circle-opacity': 0.8
+  }
+})
+
 
         // Earthquake markers
-        map.addLayer({
-          id: 'earthquakes',
-          type: 'circle',
-          source: 'incidents',
-          filter: [
-            'all',
-            ['==', ['get', 'type'], 'Earthquake'],
-            ['==', ['geometry-type'], 'Point']
+        
+map.addLayer({
+  id: 'earthquakes',
+  type: 'circle',
+  source: 'earthquakes-source',
+  filter: ['!', ['has', 'point_count']],
+  paint: {
+    'circle-color': '#22c55e',
+    'circle-radius': 4,
+    'circle-opacity': 0.9,
+    'circle-stroke-width': 1,
+    'circle-stroke-color': '#14532d'
+  }
+})
+
+
+const clusterGroups = [
+  { id: 'earthquakes', color: '#22c55e' },
+  { id: 'wildfires', color: '#f97316' }
+]
+
+for (const group of clusterGroups) {
+
+  map.addLayer({
+    id: `${group.id}-clusters`,
+    type: 'circle',
+    source: `${group.id}-source`,
+    filter: ['has', 'point_count'],
+    paint: {
+      'circle-color': group.color,
+      'circle-radius': [
+        'step',
+        ['get', 'point_count'],
+        14,
+        100, 20,
+        500, 27,
+        1000, 34
+      ],
+      'circle-opacity': 0.85,
+      'circle-stroke-width': 1,
+      'circle-stroke-color': group.color
+    }
+  })
+
+  map.addLayer({
+    id: `${group.id}-cluster-count`,
+    type: 'symbol',
+    source: `${group.id}-source`,
+    filter: ['has', 'point_count'],
+    layout: {
+      'text-field': [
+        'get',
+        'point_count_abbreviated'
+      ],
+      'text-size': 12,
+      'text-allow-overlap': true
+    },
+    paint: {
+      'text-color': '#ffffff'
+    }
+  })
+
+  map.on(
+    'click',
+    `${group.id}-clusters`,
+    async event => {
+
+      const feature = event.features?.[0]
+
+      if (!feature) return
+
+      if (feature.geometry.type !== 'Point') {
+        return
+      }
+
+      const source = map.getSource(
+        `${group.id}-source`
+      ) as maplibregl.GeoJSONSource
+
+      try {
+
+        const zoom =
+          await source.getClusterExpansionZoom(
+            Number(feature.properties.cluster_id)
+          )
+
+        map.easeTo({
+          center: [
+            feature.geometry.coordinates[0],
+            feature.geometry.coordinates[1]
           ],
-          paint: {
-            'circle-color': '#22c55e',
-            'circle-radius': 4,
-            'circle-opacity': 0.9,
-            'circle-stroke-width': 1,
-            'circle-stroke-color': '#14532d'
-          }
+          zoom
         })
+
+      } catch (error) {
+        console.error('Cluster expansion failed', error)
+      }
+
+    }
+  )
+
+  map.on(
+    'mouseenter',
+    `${group.id}-clusters`,
+    () => {
+      map.getCanvas().style.cursor = 'pointer'
+    }
+  )
+
+  map.on(
+    'mouseleave',
+    `${group.id}-clusters`,
+    () => {
+      map.getCanvas().style.cursor = ''
+    }
+  )
+
+}
+
+
 
         // Clickable incident details
         map.on('click', (event) => {
@@ -232,26 +365,42 @@ function IncidentMap({ fixedType }: MapProps) {
 
   }, [fixedType])
 
-  function toggleLayer(id: string) {
+  
+function toggleLayer(id: string) {
 
-    const map = mapRef.current
+  const map = mapRef.current
 
-    if (!map?.getLayer(id)) return
+  if (!map?.getLayer(id)) return
 
-    const next = !visible[id]
+  const next = !visible[id]
 
-    map.setLayoutProperty(
-      id,
-      'visibility',
-      next ? 'visible' : 'none'
-    )
+  const layers = [
+    id,
+    `${id}-clusters`,
+    `${id}-cluster-count`
+  ]
 
-    setVisible(previous => ({
-      ...previous,
-      [id]: next
-    }))
+  for (const layer of layers) {
+
+    if (map.getLayer(layer)) {
+
+      map.setLayoutProperty(
+        layer,
+        'visibility',
+        next ? 'visible' : 'none'
+      )
+
+    }
 
   }
+
+  setVisible(previous => ({
+    ...previous,
+    [id]: next
+  }))
+
+}
+
 
   return (
 

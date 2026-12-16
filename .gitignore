@@ -6,3 +6,18 @@ __pycache__/
 .streamlit/secrets.toml
 node_modules/
 dist/
+# Generated service logs
+*.log
+# Database backups
+*.dump
+
+# Python testing artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+__pycache__/
+*.pyc
+
+# Generated coverage reports
+coverage.xml

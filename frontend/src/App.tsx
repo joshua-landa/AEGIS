@@ -1,3 +1,4 @@
+import Assistant from './Assistant'
 import HistoricalAnalytics from './HistoricalAnalytics'
 import IncidentTable from './IncidentTable'
 import PriorityFeed from './PriorityFeed'
@@ -47,6 +48,7 @@ function App() {
   const [error, setError] = useState('')
   const [activePage, setActivePage] = useState('Overview')
   const [lastUpdated, setLastUpdated] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
 
   async function loadData() {
 
@@ -195,7 +197,10 @@ function App() {
 
           <button
             className="refresh-button"
-            onClick={loadData}
+            onClick={() => {
+  void loadData()
+  setRefreshKey(previous => previous + 1)
+}}
             disabled={loading}
           >
             <RefreshCw size={16} />
@@ -253,7 +258,7 @@ function App() {
                   <span>GEOSPATIAL INTELLIGENCE</span>
                 </div>
 
-                <IncidentMap />
+                <IncidentMap key={`overview-${refreshKey}`} />
 
               </div>
 
@@ -318,9 +323,9 @@ function App() {
     </div>
 
     <IncidentMap
-      key="earthquake-map"
-      fixedType="Earthquake"
-    />
+  key={`earthquake-map-${refreshKey}`}
+  fixedType="Earthquake"
+/>
 
     <IncidentTable
       key="earthquakes"
@@ -337,9 +342,9 @@ function App() {
     </div>
 
     <IncidentMap
-      key="weather-map"
-      fixedType="Weather"
-    />
+  key={`weather-map-${refreshKey}`}
+  fixedType="Weather"
+/>
 
     <IncidentTable
       key="weather"
@@ -356,9 +361,9 @@ function App() {
     </div>
 
     <IncidentMap
-      key="wildfire-map"
-      fixedType="Wildfire"
-    />
+  key={`wildfire-map-${refreshKey}`}
+  fixedType="Wildfire"
+/>
 
     <IncidentTable
       key="wildfires"
@@ -400,10 +405,7 @@ function App() {
 
 ) : (
 
-  <div className="panel page-placeholder">
-    <h3>AI Intelligence Assistant</h3>
-    <p>This module is under development.</p>
-  </div>
+  <Assistant />
 
 )}
 
