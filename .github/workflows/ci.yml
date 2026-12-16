@@ -39,6 +39,8 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_PORT: 5432
       DB_NAME: aegis_test
+      DB_READER_USER: aegis_reader
+      DB_READER_PASSWORD: ci_reader_test_password
 
     steps:
       - name: Checkout repository
@@ -55,7 +57,7 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install -r requirements-dev.txt
 
-            - name: Scan Python dependencies
+      - name: Scan Python dependencies
         run: python -m pip_audit
 
       - name: Initialize test database
@@ -63,7 +65,6 @@ jobs:
           python -c "from database import create_tables; create_tables()"
           python -c "from zone_cache import create_zone_table; create_zone_table()"
           python database_permissions.py
-
 
       - name: Seed test database
         run: python tests/seed_ci.py
@@ -110,5 +111,3 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-  DB_READER_USER: aegis_reader
-DB_READER_PASSWORD: ci_reader_test_password
