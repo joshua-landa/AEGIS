@@ -1,9 +1,10 @@
-import json
+﻿import json
 import time
 import requests
 
 from sqlalchemy import text
 from database import engine
+from http_client import resilient_get
 
 
 def create_zone_table():
@@ -32,14 +33,13 @@ def fetch_zone_geometry(url):
         "Accept": "application/geo+json"
     }
 
-    response = requests.get(
+    response = resilient_get(
         url,
         headers=headers,
         timeout=10,
         allow_redirects=False
     )
 
-    response.raise_for_status()
 
     geometry = response.json().get("geometry")
 

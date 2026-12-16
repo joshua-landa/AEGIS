@@ -1,12 +1,13 @@
-
+﻿
 import requests
 import pandas as pd
+
+from http_client import resilient_get
 
 def load_earthquakes():
     url = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson"
 
-    response = requests.get(url, timeout=15)
-    response.raise_for_status()
+    response = resilient_get(url, timeout=15)
     data = response.json()
 
     records = []

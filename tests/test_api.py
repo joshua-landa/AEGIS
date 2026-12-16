@@ -6,6 +6,32 @@ from api import app
 
 client = TestClient(app)
 
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+
+    from rate_limiter import RateLimitMiddleware
+
+    middleware = app.middleware_stack
+
+    while middleware is not None:
+
+        if isinstance(
+            middleware,
+            RateLimitMiddleware
+        ):
+
+            with middleware.limiter.lock:
+
+                middleware.limiter.requests.clear()
+
+            break
+
+        middleware = getattr(
+            middleware, "app", None
+        )
+
+    yield
+
 
 def test_root_endpoint():
 

@@ -1,6 +1,10 @@
 import math
 import logging
 
+from system_health import get_system_health
+from logging_config import configure_logging
+from security import SecurityHeadersMiddleware
+from rate_limiter import RateLimitMiddleware
 from pydantic import BaseModel, Field
 from assistant import ask_assistant
 from location_search import get_state_pattern
@@ -14,12 +18,15 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from database import engine
 
+configure_logging()
 
 app = FastAPI(
     title="AEGIS Intelligence API",
     description="Emergency Response Intelligence System",
     version="1.0.0"
 )
+
+app.add_middleware(RateLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -29,8 +36,11 @@ app.add_middleware(
     ],
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["*"]
+    allow_headers=["Content-Type"],
+    expose_headers=["Retry-After"]
 )
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 @app.get("/")
 def root():
@@ -61,6 +71,10 @@ def health_check():
             detail="Database unavailable"
         )
 
+@app.get("/health/system")
+def system_health():
+
+    return get_system_health()
 
 @app.get("/statistics")
 def get_statistics():
@@ -104,11 +118,11 @@ def get_incidents(
         "Earthquake", "Weather", "Wildfire"
     ] | None = None,
 
-    search: str = "",
+    search: str = Query("", max_length=200),
 
     limit: int = Query(50, ge=1, le=500),
 
-    offset: int = Query(0, ge=0)
+    offset: int = Query(0, ge=0, le=100000)
 ):
 
     conditions = []

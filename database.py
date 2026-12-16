@@ -23,6 +23,26 @@ engine = create_engine(
 )
 
 
+# Restricted database connection for AI tools
+
+READER_DATABASE_URL = URL.create(
+    drivername="postgresql+psycopg2",
+    username=os.getenv(
+        "DB_READER_USER",
+        "aegis_reader"
+    ),
+    password=os.getenv("DB_READER_PASSWORD"),
+    host=os.getenv("DB_HOST"),
+    port=int(os.getenv("DB_PORT", "5433")),
+    database=os.getenv("DB_NAME")
+)
+
+reader_engine = create_engine(
+    READER_DATABASE_URL,
+    pool_pre_ping=True
+)
+
+
 def test_connection():
 
     with engine.connect() as connection:

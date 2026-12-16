@@ -1,6 +1,7 @@
-import requests
+﻿import requests
 import pandas as pd
 
+from http_client import resilient_get
 
 def load_wildfires():
 
@@ -11,11 +12,10 @@ def load_wildfires():
         "status": "open"
     }
 
-    response = requests.get(
+    response = resilient_get(
         url, params=params, timeout=30
     )
 
-    response.raise_for_status()
     data = response.json()
 
     records = []

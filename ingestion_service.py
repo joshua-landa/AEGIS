@@ -4,6 +4,7 @@ import logging
 import time
 import pandas as pd
 
+from logging_config import configure_logging    
 from incidents import load_incidents
 from incident_storage import save_incidents
 from zone_cache import (
@@ -17,17 +18,7 @@ ZONE_CACHE_INTERVAL = 900
 ZONE_BATCH_SIZE = 50
 
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler(
-            "ingestion.log",
-            encoding="utf-8"
-        )
-    ]
-)
+configure_logging()
 
 logger = logging.getLogger("AEGIS")
 
@@ -48,8 +39,19 @@ def collect_incidents():
 
         # Support loaders returning data and source status
         if isinstance(result, tuple):
-            df = result[0]
+
+            df, errors = result
+
+            for source, error in errors.items():
+
+                logger.warning(
+                    "Data source %s failed: %s",
+                    source,
+                    error
+                )
+
         else:
+
             df = result
 
         if not isinstance(df, pd.DataFrame):

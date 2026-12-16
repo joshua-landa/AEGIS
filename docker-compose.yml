@@ -49,8 +49,10 @@ services:
       - >
         python -c "from database import create_tables;
         from zone_cache import create_zone_table;
-        create_tables(); create_zone_table()" &&
+        from database_permissions import configure_reader;
+        create_tables(); create_zone_table(); configure_reader()" &&
         uvicorn api:app --host 0.0.0.0 --port 8001
+
 
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]

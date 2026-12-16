@@ -55,10 +55,15 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install -r requirements-dev.txt
 
+            - name: Scan Python dependencies
+        run: python -m pip_audit
+
       - name: Initialize test database
         run: |
           python -c "from database import create_tables; create_tables()"
           python -c "from zone_cache import create_zone_table; create_zone_table()"
+          python database_permissions.py
+
 
       - name: Seed test database
         run: python tests/seed_ci.py
@@ -99,5 +104,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Scan frontend dependencies
+        run: npm audit --audit-level=high
+
       - name: Build frontend
         run: npm run build
+
+  DB_READER_USER: aegis_reader
+DB_READER_PASSWORD: ci_reader_test_password

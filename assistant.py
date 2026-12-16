@@ -1,6 +1,7 @@
 import os
 import json
 import ollama
+import logging
 
 from assistant_tools import (
     get_incident_statistics,
@@ -11,6 +12,8 @@ from assistant_tools import (
 )
 
 MODEL = "qwen2.5:7b"
+
+logger = logging.getLogger("AEGIS.Assistant")
 
 client = ollama.Client(
     host=os.getenv(
@@ -224,8 +227,10 @@ def ask_assistant(
 
                 try:
 
-                    print(f"\nExecuting tool: {name}")
-                    print(f"Arguments: {arguments}")
+                    logger.info(
+                        "Executing approved tool: %s",
+                        name
+                    )
 
                     result = function(**arguments)
 
@@ -234,7 +239,10 @@ def ask_assistant(
 
                 except Exception as error:
 
-                    print(f"Tool error: {error}")
+                    logger.warning(
+                        "Tool execution failed: %s",
+                        name
+                    )
 
                     result = {
                         "error": "Unable to retrieve data"

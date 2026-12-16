@@ -1,6 +1,8 @@
-
+﻿
 import requests
 import pandas as pd
+
+from http_client import resilient_get
 
 def load_weather():
     url = "https://api.weather.gov/alerts/active"
@@ -10,11 +12,10 @@ def load_weather():
         "Accept": "application/geo+json"
     }
 
-    response = requests.get(
+    response = resilient_get(
         url, headers=headers, timeout=30
     )
 
-    response.raise_for_status()
     data = response.json()
 
     records = []

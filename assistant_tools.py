@@ -1,6 +1,6 @@
 
 from sqlalchemy import text
-from database import engine
+from database import reader_engine as engine
 from location_search import get_state_pattern
 
 
