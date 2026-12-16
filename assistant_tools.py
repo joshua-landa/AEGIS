@@ -26,11 +26,12 @@ def get_incident_statistics() -> dict:
     }
 
     return {
-        "total": sum(counts.values()),
-        "earthquakes": counts.get("Earthquake", 0),
-        "weather": counts.get("Weather", 0),
-        "wildfires": counts.get("Wildfire", 0)
-    }
+    "scope": "All stored incident records, not exclusively active emergencies",
+    "total": sum(counts.values()),
+    "earthquakes": counts.get("Earthquake", 0),
+    "weather": counts.get("Weather", 0),
+    "wildfires": counts.get("Wildfire", 0)
+}
 
 
 def search_incidents(
@@ -97,7 +98,6 @@ def search_incidents(
 
     query = text(f"""
         SELECT
-            incident_key,
             type,
             title,
             location,
@@ -125,12 +125,16 @@ def search_incidents(
         ).mappings().all()
 
     return {
-        "total_matches": total,
-        "returned": len(rows),
-        "incidents": [
-            dict(row) for row in rows
-        ]
-    }
+    "scope": "All matching stored records, without a date filter",
+    "location_filter": location,
+    "incident_type_filter": incident_type or "All",
+    "total_matches": total,
+    "returned": len(rows),
+    "sample_only": len(rows) < total,
+    "incidents": [
+        dict(row) for row in rows
+    ]
+}
 
 
 def get_strongest_earthquakes(
@@ -147,7 +151,6 @@ def get_strongest_earthquakes(
 
     query = text("""
         SELECT
-            incident_key,
             title,
             location,
             magnitude,
@@ -169,11 +172,12 @@ def get_strongest_earthquakes(
         ).mappings().all()
 
     return {
-        "returned": len(rows),
-        "earthquakes": [
-            dict(row) for row in rows
-        ]
-    }
+    "scope": "Strongest earthquakes among all stored records",
+    "returned": len(rows),
+    "earthquakes": [
+        dict(row) for row in rows
+    ]
+}
 
 
 def get_regional_statistics(location: str) -> dict:
@@ -246,7 +250,6 @@ def get_severe_weather(limit: int = 10) -> dict:
 
     query = text("""
         SELECT
-            incident_key,
             title,
             location,
             severity,

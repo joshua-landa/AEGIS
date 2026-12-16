@@ -1,6 +1,11 @@
 import math
 import logging
+import json
 
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import Response
+from map_cache import get_cached_map, set_cached_map
+from geometry_utils import simplify_geometry
 from system_health import get_system_health
 from logging_config import configure_logging
 from security import SecurityHeadersMiddleware
@@ -27,6 +32,12 @@ app = FastAPI(
 )
 
 app.add_middleware(RateLimitMiddleware)
+
+app.add_middleware(
+    GZipMiddleware,
+    minimum_size=1000,
+    compresslevel=5
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -237,9 +248,33 @@ def get_incidents(
 
 
 @app.get("/incidents/map")
-def get_map_data():
+def get_map_data(
+    incident_type: Literal[
+        "Earthquake", "Weather", "Wildfire"
+    ] | None = None
+):
 
-    query = text("""
+    cache_key = incident_type or "all"
+
+    cached = get_cached_map(cache_key)
+
+    if cached is not None:
+
+        return Response(
+            content=cached,
+            media_type="application/json",
+            headers={"X-Cache": "HIT"}
+        )
+
+    params = {}
+    where_clause = ""
+
+    if incident_type:
+        where_clause = "WHERE type = :incident_type"
+        params["incident_type"] = incident_type
+
+
+    query = text(f"""
         SELECT
             incident_key,
             type,
@@ -252,8 +287,10 @@ def get_map_data():
             severity,
             magnitude,
             source
-        FROM incidents;
+        FROM incidents
+        {where_clause};
     """)
+
 
     cache_query = text("""
         SELECT zone_url, geometry
@@ -262,19 +299,26 @@ def get_map_data():
     """)
 
     try:
-
+        
         with engine.connect() as connection:
 
             results = connection.execute(
-                query
+                query,
+                params
             ).mappings().all()
 
-            cached_zones = connection.execute(
-                cache_query
-            ).mappings().all()
+            cached_zones = []
+
+            if incident_type in (None, "Weather"):
+
+                cached_zones = connection.execute(
+                    cache_query
+                ).mappings().all()
 
         zone_lookup = {
-            row["zone_url"]: row["geometry"]
+            row["zone_url"]: simplify_geometry(
+                row["geometry"]
+            )
             for row in cached_zones
         }
 
@@ -291,7 +335,9 @@ def get_map_data():
                 if geometry.get("type") in [
                     "Polygon", "MultiPolygon", "Point"
                 ]:
-                    geometries.append(geometry)
+                    geometries.append(
+                        simplify_geometry(geometry)
+                    )
 
             # Recover missing weather boundaries
             if not geometries and row["type"] == "Weather":
@@ -351,10 +397,25 @@ def get_map_data():
                     }
                 })
 
-        return {
+        
+        result = {
             "type": "FeatureCollection",
             "features": features
         }
+
+        payload = json.dumps(
+            result,
+            separators=(",", ":"),
+            allow_nan=False
+        ).encode("utf-8")
+
+        set_cached_map(cache_key, payload)
+
+        return Response(
+            content=payload,
+            media_type="application/json",
+            headers={"X-Cache": "MISS"}
+        )
 
     except SQLAlchemyError:
 

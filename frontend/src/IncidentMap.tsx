@@ -56,7 +56,9 @@ function IncidentMap({ fixedType }: MapProps) {
       style: 'https://tiles.openfreemap.org/styles/dark',
 
       center: [-60, 25],
-      zoom: 1.5
+      zoom: 1.5,
+      minZoom: 1,
+      renderWorldCopies: false
     })
 
     mapRef.current = map
@@ -75,11 +77,23 @@ function IncidentMap({ fixedType }: MapProps) {
     map.once('style.load', async () => {
 
       try {
+   
+          const mapUrl = new URL(
+            `${API_URL}/incidents/map`
+          )
 
-        const response = await fetch(
-          `${API_URL}/incidents/map`,
-          { signal: controller.signal }
-        )
+          if (fixedType) {
+            mapUrl.searchParams.set(
+              'incident_type',
+              fixedType
+            )
+          }
+
+          const response = await fetch(
+            mapUrl.toString(),
+            { signal: controller.signal }
+          )
+
 
         if (!response.ok) {
           throw new Error('Unable to load map data')
@@ -87,13 +101,7 @@ function IncidentMap({ fixedType }: MapProps) {
 
         const data = await response.json()
 
-        if (fixedType) {
-  data.features = data.features.filter(
-    (feature: {
-      properties: { type: string }
-    }) => feature.properties.type === fixedType
-  )
-}
+        
 
         if (controller.signal.aborted) return
 
@@ -134,7 +142,7 @@ for (const group of pointGroups) {
 }
 
 
-        // Weather alert polygons
+ // Weather alert polygons
         map.addLayer({
           id: 'weather',
           type: 'fill',
@@ -151,7 +159,7 @@ for (const group of pointGroups) {
           }
         })
 
-        // Wildfire markers
+// Wildfire markers
         
 map.addLayer({
   id: 'wildfires',
@@ -160,13 +168,21 @@ map.addLayer({
   filter: ['!', ['has', 'point_count']],
   paint: {
     'circle-color': '#f97316',
-    'circle-radius': 3,
-    'circle-opacity': 0.8
+    'circle-radius': [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      1, 5,
+      8, 6,
+      14, 8
+    ],
+    'circle-opacity': 0.9,
+    'circle-stroke-width': 1.5,
+    'circle-stroke-color': '#fdba74'
   }
 })
 
-
-        // Earthquake markers
+ // Earthquake markers
         
 map.addLayer({
   id: 'earthquakes',
@@ -175,12 +191,36 @@ map.addLayer({
   filter: ['!', ['has', 'point_count']],
   paint: {
     'circle-color': '#22c55e',
-    'circle-radius': 4,
+    'circle-radius': [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      1, 5,
+      8, 6,
+      14, 8
+    ],
     'circle-opacity': 0.9,
-    'circle-stroke-width': 1,
-    'circle-stroke-color': '#14532d'
+    'circle-stroke-width': 1.5,
+    'circle-stroke-color': '#86efac'
   }
 })
+
+
+for (const id of ['earthquakes', 'wildfires']) {
+
+  map.addLayer({
+    id: `${id}-hitbox`,
+    type: 'circle',
+    source: `${id}-source`,
+    filter: ['!', ['has', 'point_count']],
+    paint: {
+      'circle-radius': 20,
+      'circle-color': '#ffffff',
+      'circle-opacity': 0
+    }
+  })
+
+}
 
 
 const clusterGroups = [
@@ -287,20 +327,76 @@ for (const group of clusterGroups) {
 }
 
 
+for (const layer of [
+  'earthquakes-hitbox',
+  'wildfires-hitbox',
+  'weather'
+]) {
+
+  map.on('mouseenter', layer, () => {
+    map.getCanvas().style.cursor = 'pointer'
+  })
+
+  map.on('mouseleave', layer, () => {
+    map.getCanvas().style.cursor = ''
+  })
+
+}
 
         // Clickable incident details
         map.on('click', (event) => {
 
-          const features = map.queryRenderedFeatures(
-            event.point,
-            {
-              layers: [
-                'earthquakes',
-                'wildfires',
-                'weather'
-              ]
-            }
-          )
+          
+            const clusters = map.queryRenderedFeatures(
+              event.point,
+              {
+                layers: [
+                  'earthquakes-clusters',
+                  'wildfires-clusters'
+                ]
+              }
+            )
+
+            if (clusters.length) return
+
+            const pointFeatures = map.queryRenderedFeatures(
+              event.point,
+              {
+                layers: [
+                  'earthquakes-hitbox',
+                  'wildfires-hitbox'
+                ]
+              }
+            )
+
+            const nearest = pointFeatures.sort((a, b) => {
+
+              if (
+                a.geometry.type !== 'Point' ||
+                b.geometry.type !== 'Point'
+              ) return 0
+
+              const pointA = map.project([
+                a.geometry.coordinates[0],
+                a.geometry.coordinates[1]
+              ])
+
+              const pointB = map.project([
+                b.geometry.coordinates[0],
+                b.geometry.coordinates[1]
+              ])
+
+              return pointA.dist(event.point) -
+                    pointB.dist(event.point)
+            })
+
+            const features = nearest.length
+              ? nearest
+              : map.queryRenderedFeatures(
+                  event.point,
+                  { layers: ['weather'] }
+                )
+
 
           if (!features.length) return
 
@@ -375,10 +471,11 @@ function toggleLayer(id: string) {
   const next = !visible[id]
 
   const layers = [
-    id,
-    `${id}-clusters`,
-    `${id}-cluster-count`
-  ]
+  id,
+  `${id}-hitbox`,
+  `${id}-clusters`,
+  `${id}-cluster-count`
+]
 
   for (const layer of layers) {
 
