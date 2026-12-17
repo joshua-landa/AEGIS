@@ -1,43 +1,34 @@
-import { API_URL } from './config'
+import { dataSource, isDemo } from './data'
+import type { DateRange, IncidentPage, PriorityLevel } from './data/types'
 import { useEffect, useState } from 'react'
 import {
   Search,
   ChevronLeft,
   ChevronRight,
-  RefreshCw
+  RefreshCw,
+  RotateCcw
 } from 'lucide-react'
 
 
 
-interface Incident {
-  incident_key: string
-  type: string
-  title: string
-  location: string
-  severity: string | null
-  magnitude: number | null
-  timestamp: string | null
-  source: string
-}
-
-interface IncidentResponse {
-  total: number
-  returned: number
-  incidents: Incident[]
-}
-
 interface Props {
   fixedType?: string
+  initialSearch?: string
 }
 
-function IncidentTable({ fixedType }: Props) {
+const { dateFilter, priorityFilter } = dataSource.capabilities
+
+function IncidentTable({ fixedType, initialSearch = '' }: Props) {
 
   const [data, setData] =
-    useState<IncidentResponse | null>(null)
+    useState<IncidentPage | null>(null)
 
   const [incidentType, setIncidentType] = useState('')
-  const [search, setSearch] = useState('')
-  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState(initialSearch)
+  const [query, setQuery] = useState(initialSearch)
+  const [dateRange, setDateRange] = useState<DateRange>('all')
+  const [priorityLevel, setPriorityLevel] =
+    useState<PriorityLevel | ''>('')
   const [page, setPage] = useState(0)
   const [limit, setLimit] = useState(25)
   const [loading, setLoading] = useState(true)
@@ -53,30 +44,19 @@ function IncidentTable({ fixedType }: Props) {
       setLoading(true)
       setError('')
 
-      const params = new URLSearchParams({
-        limit: String(limit),
-        offset: String(page * limit),
-        search: query
-      })
-
-      const type = fixedType || incidentType
-
-      if (type) {
-        params.set('incident_type', type)
-      }
-
       try {
 
-        const response = await fetch(
-          `${API_URL}/incidents?${params}`,
-          { signal: controller.signal }
+        const result = await dataSource.getIncidents(
+          {
+            incidentType: fixedType || incidentType,
+            search: query,
+            limit,
+            offset: page * limit,
+            dateRange,
+            priorityLevel
+          },
+          controller.signal
         )
-
-        if (!response.ok) {
-          throw new Error('Request failed')
-        }
-
-        const result = await response.json()
 
         if (!controller.signal.aborted) {
           setData(result)
@@ -101,7 +81,23 @@ function IncidentTable({ fixedType }: Props) {
 
     return () => controller.abort()
 
-  }, [fixedType, incidentType, query, page, limit, refresh])
+  }, [
+    fixedType, incidentType, query, page, limit, refresh,
+    dateRange, priorityLevel
+  ])
+
+  const filtered = Boolean(
+    query || incidentType || dateRange !== 'all' || priorityLevel
+  )
+
+  function resetFilters() {
+    setSearch('')
+    setQuery('')
+    setIncidentType('')
+    setDateRange('all')
+    setPriorityLevel('')
+    setPage(0)
+  }
 
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / limit))
@@ -133,6 +129,7 @@ function IncidentTable({ fixedType }: Props) {
 
           <input
             placeholder="Search location or incident..."
+            aria-label="Search incidents"
             value={search}
             onChange={event => setSearch(event.target.value)}
           />
@@ -147,6 +144,7 @@ function IncidentTable({ fixedType }: Props) {
 
           <select
             value={incidentType}
+            aria-label="Incident type"
             onChange={event => {
               setIncidentType(event.target.value)
               setPage(0)
@@ -156,6 +154,45 @@ function IncidentTable({ fixedType }: Props) {
             <option value="Earthquake">Earthquakes</option>
             <option value="Weather">Weather alerts</option>
             <option value="Wildfire">Wildfires</option>
+          </select>
+
+        )}
+
+        {dateFilter && (
+
+          <select
+            value={dateRange}
+            aria-label="Event date"
+            title="Relative to the snapshot date"
+            onChange={event => {
+              setDateRange(event.target.value as DateRange)
+              setPage(0)
+            }}
+          >
+            <option value="all">All dates</option>
+            <option value="24h">Past 24 hours of snapshot</option>
+            <option value="7d">Past 7 days of snapshot</option>
+            <option value="30d">Past 30 days of snapshot</option>
+            <option value="365d">Past 12 months of snapshot</option>
+          </select>
+
+        )}
+
+        {priorityFilter && (
+
+          <select
+            value={priorityLevel}
+            aria-label="Severity (priority level)"
+            onChange={event => {
+              setPriorityLevel(event.target.value as PriorityLevel | '')
+              setPage(0)
+            }}
+          >
+            <option value="">All severity levels</option>
+            <option value="Critical">Critical</option>
+            <option value="High">High</option>
+            <option value="Moderate">Moderate</option>
+            <option value="Low">Low</option>
           </select>
 
         )}
@@ -174,14 +211,29 @@ function IncidentTable({ fixedType }: Props) {
           <option value={100}>100 records</option>
         </select>
 
-        <button
-          className="refresh-button"
-          disabled={loading}
-          aria-label="Refresh incidents"
-          onClick={() => setRefresh(value => value + 1)}
-        >
-          <RefreshCw size={15} />
-        </button>
+        {isDemo ? (
+
+          <button
+            className="refresh-button"
+            disabled={!filtered}
+            onClick={resetFilters}
+          >
+            <RotateCcw size={15} />
+            Reset
+          </button>
+
+        ) : (
+
+          <button
+            className="refresh-button"
+            disabled={loading}
+            aria-label="Refresh incidents"
+            onClick={() => setRefresh(value => value + 1)}
+          >
+            <RefreshCw size={15} />
+          </button>
+
+        )}
 
       </div>
 
@@ -257,6 +309,9 @@ function IncidentTable({ fixedType }: Props) {
           {total === 0 && (
             <p className="feed-status">
               No matching incidents found.
+              {dateFilter && priorityLevel && fixedType === 'Wildfire'
+                ? ' Fire events have no severity rating.'
+                : ''}
             </p>
           )}
 

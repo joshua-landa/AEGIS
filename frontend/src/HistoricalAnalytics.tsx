@@ -1,4 +1,5 @@
-import { API_URL } from './config'
+import { dataSource } from './data'
+import type { HistoryRecord } from './data/types'
 import { useEffect, useState } from 'react'
 
 import {
@@ -16,12 +17,6 @@ import {
 } from 'recharts'
 
 
-
-interface HistoryRecord {
-  date: string
-  type: string
-  count: number
-}
 
 interface DailyRecord {
   date: string
@@ -42,20 +37,9 @@ function HistoricalAnalytics() {
 
     const controller = new AbortController()
 
-    fetch(`${API_URL}/analytics/history`, {
-      signal: controller.signal
-    })
-      .then(response => {
-
-        if (!response.ok) {
-          throw new Error('Request failed')
-        }
-
-        return response.json()
-
-      })
+    dataSource.getHistory(controller.signal)
       .then(data => {
-        setHistory(data.history)
+        setHistory(data)
       })
       .catch(() => {
 

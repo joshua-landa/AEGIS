@@ -1,4 +1,6 @@
-import { API_URL } from './config'
+import { dataSource, isDemo } from './data'
+import { HttpError } from './data/types'
+import type { ExampleReport } from './data/types'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +12,8 @@ import {
   User,
   Trash2,
   LoaderCircle,
-  Shield
+  Shield,
+  FileText
 } from 'lucide-react'
 
 
@@ -23,7 +26,9 @@ interface Message {
   error?: boolean
 }
 
-const suggestions = [
+
+
+const liveSuggestions = [
   'How many incidents are stored in AEGIS?',
   'How many earthquakes are recorded in California?',
   'What are the three strongest recorded earthquakes?',
@@ -35,6 +40,9 @@ function Assistant() {
   const [messages, setMessages] = useState<Message[]>([])
   const [question, setQuestion] = useState('')
   const [loading, setLoading] = useState(false)
+
+  const [reports, setReports] = useState<ExampleReport[]>([])
+  const [reportError, setReportError] = useState('')
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const busyRef = useRef(false)
@@ -49,6 +57,49 @@ function Assistant() {
   useEffect(() => {
     return () => requestRef.current?.abort()
   }, [])
+
+  useEffect(() => {
+
+    if (!isDemo) return
+
+    dataSource.getExampleReports()
+      .then(setReports)
+      .catch(() => setReportError(
+        'Example reports could not be loaded. Please reload the page.'
+      ))
+
+  }, [])
+
+  // Demo mode: show a report that was calculated from the snapshot.
+  // Nothing is sent anywhere and no model runs.
+  function showReport(report: ExampleReport) {
+
+    setMessages(previous => [
+      ...previous,
+      { role: 'user', content: report.question },
+      {
+        role: 'assistant',
+        content: report.answer,
+        tools: report.basis,
+        model: 'Example report calculated from the historical snapshot (no model inference)'
+      }
+    ])
+  }
+
+  const suggestions = isDemo
+    ? reports.map(report => report.question)
+    : liveSuggestions
+
+  function choose(suggestion: string) {
+
+    if (isDemo) {
+      const report = reports.find(item => item.question === suggestion)
+      if (report) showReport(report)
+      return
+    }
+
+    void sendQuestion(suggestion)
+  }
 
   async function sendQuestion(input: string) {
 
@@ -76,36 +127,31 @@ function Assistant() {
 
     try {
 
-      const response = await fetch(
-        `${API_URL}/assistant`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          
-body: JSON.stringify({
-  question: text,
+      let data
 
-  history: messages
-    .filter(message => !message.error)
-    .slice(-12)
-    .map(message => ({
-      role: message.role,
-      content: message.content.slice(0, 4000)
-    }))
-}),
+      try {
 
-          signal: controller.signal
+        data = await dataSource.askAssistant(
+          text,
+          messages
+            .filter(message => !message.error)
+            .slice(-12)
+            .map(message => ({
+              role: message.role,
+              content: message.content.slice(0, 4000)
+            })),
+          controller.signal
+        )
+
+      } catch (requestError) {
+
+        if (!(requestError instanceof HttpError)) {
+          throw requestError
         }
-      )
-
-        
-if (!response.ok) {
 
   let errorMessage: string
 
-  switch (response.status) {
+  switch (requestError.status) {
 
     case 429:
       errorMessage =
@@ -167,9 +213,6 @@ if (!response.ok) {
   return
 }
 
-
-      const data = await response.json()
-
       if (controller.signal.aborted) return
 
       setMessages(previous => [
@@ -224,7 +267,9 @@ if (!response.ok) {
             <h3>AEGIS Intelligence Assistant</h3>
 
             <p>
-              Database-grounded incident analysis
+              {isDemo
+                ? 'Example reports from the historical snapshot'
+                : 'Database-grounded incident analysis'}
             </p>
           </div>
 
@@ -246,11 +291,23 @@ if (!response.ok) {
 
       <div className="assistant-model-bar">
 
-        <span>LOCAL AI MODEL</span>
+        {isDemo ? (
+          <>
+            <span>EXAMPLE REPORTS</span>
 
-        <strong>Qwen 2.5 7B</strong>
+            <strong>No live model in this demo</strong>
 
-        <span>PostgreSQL Intelligence Tools</span>
+            <span>Calculated in your browser from snapshot data</span>
+          </>
+        ) : (
+          <>
+            <span>LOCAL AI MODEL</span>
+
+            <strong>Qwen 2.5 7B</strong>
+
+            <span>PostgreSQL Intelligence Tools</span>
+          </>
+        )}
 
       </div>
 
@@ -262,13 +319,34 @@ if (!response.ok) {
 
             <Shield size={48} />
 
-            <h2>Intelligence at your fingertips.</h2>
+            {isDemo ? (
+              <>
+                <h2>Example intelligence reports.</h2>
 
-            <p>
-              Ask AEGIS to analyze stored incident
-              records, identify regional activity,
-              or retrieve earthquake statistics.
-            </p>
+                <p>
+                  The full AEGIS deployment answers free-form
+                  questions with a locally hosted model that
+                  queries PostgreSQL through read-only tools.
+                  This public demo does not run a model. Choose
+                  a question to view a report calculated from
+                  the historical snapshot.
+                </p>
+              </>
+            ) : (
+              <>
+                <h2>Intelligence at your fingertips.</h2>
+
+                <p>
+                  Ask AEGIS to analyze stored incident
+                  records, identify regional activity,
+                  or retrieve earthquake statistics.
+                </p>
+              </>
+            )}
+
+            {reportError && (
+              <div className="error-message">{reportError}</div>
+            )}
 
             <div className="suggestion-grid">
 
@@ -277,9 +355,7 @@ if (!response.ok) {
                 <button
                   key={suggestion}
                   disabled={loading}
-                  onClick={() =>
-                    void sendQuestion(suggestion)
-                  }
+                  onClick={() => choose(suggestion)}
                 >
                   {suggestion}
                 </button>
@@ -312,7 +388,9 @@ if (!response.ok) {
               <div className="chat-role">
                 {message.role === 'user'
                   ? 'YOU'
-                  : 'AEGIS INTELLIGENCE'}
+                  : isDemo
+                    ? 'EXAMPLE REPORT'
+                    : 'AEGIS INTELLIGENCE'}
               </div>
 
               <div className={
@@ -352,7 +430,9 @@ if (!response.ok) {
 
                     <Database size={13} />
 
-                    Database tools executed
+                    {isDemo
+                      ? 'Snapshot data used'
+                      : 'Database tools executed'}
 
                   </div>
 
@@ -370,7 +450,7 @@ if (!response.ok) {
 
               {message.model && (
                 <div className="chat-model">
-                  Model: {message.model}
+                  {isDemo ? message.model : `Model: ${message.model}`}
                 </div>
               )}
 
@@ -398,6 +478,35 @@ if (!response.ok) {
         <div ref={bottomRef} />
 
       </div>
+
+      {isDemo ? (
+
+        <div className="assistant-examples">
+
+          <span>
+            <FileText size={14} />
+            {messages.length
+              ? 'View another example report:'
+              : 'Free-form questions require the full deployment.'}
+          </span>
+
+          {messages.length > 0 && (
+            <div className="assistant-example-buttons">
+              {reports.map(report => (
+                <button
+                  key={report.id}
+                  className="refresh-button"
+                  onClick={() => showReport(report)}
+                >
+                  {report.question}
+                </button>
+              ))}
+            </div>
+          )}
+
+        </div>
+
+      ) : (
 
       <form
         className="assistant-input"
@@ -439,10 +548,13 @@ if (!response.ok) {
 
       </form>
 
+      )}
+
       <p className="assistant-disclaimer">
-        AI-generated analysis may contain errors.
-        Records may be historical. Not an official
-        emergency response service.
+        {isDemo
+          ? 'Example reports are calculated from historical records. '
+          : 'AI-generated analysis may contain errors. Records may be historical. '}
+        Not an official emergency response service.
       </p>
 
     </section>

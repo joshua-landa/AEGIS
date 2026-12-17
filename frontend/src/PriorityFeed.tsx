@@ -1,4 +1,5 @@
-import { API_URL } from './config'
+import { dataSource, isDemo } from './data'
+import type { PriorityIncident } from './data/types'
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
@@ -9,23 +10,10 @@ import {
 
 
 
-interface Incident {
-  incident_key: string
-  type: string
-  title: string
-  location: string
-  severity: string
-  magnitude: number | null
-  timestamp: string | null
-  source: string
-  priority_score: number
-  priority_level: string
-}
-
 function PriorityFeed() {
 
   const [incidents, setIncidents] =
-    useState<Incident[]>([])
+    useState<PriorityIncident[]>([])
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -43,18 +31,13 @@ function PriorityFeed() {
 
       try {
 
-        const response = await fetch(
-          `${API_URL}/incidents/priority?limit=20&minimum_score=${minimumScore}`,
-          { signal: controller.signal }
+        const data = await dataSource.getPriorityIncidents(
+          20,
+          minimumScore,
+          controller.signal
         )
 
-        if (!response.ok) {
-          throw new Error('Request failed')
-        }
-
-        const data = await response.json()
-
-        setIncidents(data.incidents)
+        setIncidents(data)
 
       } catch {
 
@@ -94,6 +77,7 @@ function PriorityFeed() {
 
         <select
           value={minimumScore}
+          aria-label="Minimum priority"
           onChange={event =>
             setMinimumScore(Number(event.target.value))
           }
@@ -104,14 +88,16 @@ function PriorityFeed() {
           <option value={0}>All classified incidents</option>
         </select>
 
-        <button
-          className="refresh-button"
-          disabled={loading}
-          onClick={() => setRefresh(value => value + 1)}
-          aria-label="Refresh priority incidents"
-        >
-          <RefreshCw size={14} />
-        </button>
+        {!isDemo && (
+          <button
+            className="refresh-button"
+            disabled={loading}
+            onClick={() => setRefresh(value => value + 1)}
+            aria-label="Refresh priority incidents"
+          >
+            <RefreshCw size={14} />
+          </button>
+        )}
 
       </div>
 

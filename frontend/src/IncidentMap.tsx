@@ -1,10 +1,31 @@
-import { API_URL } from './config'
+import { dataSource, isDemo } from './data'
+import { REGIONS } from './mapRegions'
+import type { MapFocus } from './mapRegions'
 import { useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
 maplibregl.setWorkerUrl(workerUrl)
+
+const MAP_STYLE_URL =
+  import.meta.env.VITE_MAP_STYLE_URL ||
+  'https://tiles.openfreemap.org/styles/dark'
+
+// Used when the basemap style cannot be loaded, so incident data still
+// renders on a plain background instead of leaving an empty panel.
+const FALLBACK_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {},
+  layers: [{
+    id: 'background',
+    type: 'background',
+    paint: { 'background-color': '#0d1520' }
+  }]
+}
+
+const STYLE_TIMEOUT_MS = 10000
+
 
 
 
@@ -29,15 +50,20 @@ const layers = [
 
 interface MapProps {
   fixedType?: 'Earthquake' | 'Weather' | 'Wildfire'
+  focus?: MapFocus
 }
 
-function IncidentMap({ fixedType }: MapProps) {
+function IncidentMap({ fixedType, focus = REGIONS[0].focus }: MapProps) {
 
   const container = useRef<HTMLDivElement>(null)
+  // The initial focus only applies when the map is created.
+  const initialFocus = useRef(focus)
   const mapRef = useRef<maplibregl.Map | null>(null)
 
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
+  const [basemapUnavailable, setBasemapUnavailable] = useState(false)
+  const [region, setRegion] = useState('')
 
   const [visible, setVisible] = useState<
     Record<string, boolean>
@@ -54,19 +80,43 @@ function IncidentMap({ fixedType }: MapProps) {
     const map = new maplibregl.Map({
       container: container.current,
 
-      style: 'https://tiles.openfreemap.org/styles/dark',
+      style: MAP_STYLE_URL,
 
-      center: [-60, 25],
-      zoom: 1.5,
+      center: initialFocus.current.center,
+      zoom: initialFocus.current.zoom,
       minZoom: 1,
       renderWorldCopies: false
     })
 
     mapRef.current = map
 
+    let styleLoaded = false
+    let usingFallback = false
+
+    function switchToFallbackStyle() {
+
+      if (styleLoaded || usingFallback) return
+
+      usingFallback = true
+      setBasemapUnavailable(true)
+      map.setStyle(FALLBACK_STYLE)
+    }
+
+    const styleTimer = window.setTimeout(
+      switchToFallbackStyle,
+      STYLE_TIMEOUT_MS
+    )
+
     map.on('error', (event) => {
-  console.error('MapLibre error:', event.error)
-})
+
+      if (!styleLoaded) {
+        switchToFallbackStyle()
+      } else if ('tile' in event) {
+        setBasemapUnavailable(true)
+      }
+
+      console.error('MapLibre error:', event.error)
+    })
 
     map.addControl(
       new maplibregl.NavigationControl(),
@@ -77,30 +127,15 @@ function IncidentMap({ fixedType }: MapProps) {
 
     map.once('style.load', async () => {
 
+      styleLoaded = true
+      window.clearTimeout(styleTimer)
+
       try {
-   
-          const mapUrl = new URL(
-            `${API_URL}/incidents/map`
-          )
 
-          if (fixedType) {
-            mapUrl.searchParams.set(
-              'incident_type',
-              fixedType
-            )
-          }
-
-          const response = await fetch(
-            mapUrl.toString(),
-            { signal: controller.signal }
-          )
-
-
-        if (!response.ok) {
-          throw new Error('Unable to load map data')
-        }
-
-        const data = await response.json()
+        const data = await dataSource.getMapData(
+          fixedType,
+          controller.signal
+        )
 
 
 
@@ -112,8 +147,7 @@ map.addSource('incidents', {
   data: {
     ...data,
     features: data.features.filter(
-      (feature: maplibregl.MapGeoJSONFeature) =>
-        feature.properties.type === 'Weather'
+      feature => feature.properties?.type === 'Weather'
     )
   }
 })
@@ -130,8 +164,8 @@ for (const group of pointGroups) {
     data: {
       ...data,
       features: data.features.filter(
-        (feature: maplibregl.MapGeoJSONFeature) =>
-          feature.properties.type === group.type &&
+        feature =>
+          feature.properties?.type === group.type &&
           feature.geometry.type === 'Point'
       )
     },
@@ -252,7 +286,8 @@ for (const group of clusterGroups) {
     }
   })
 
-  map.addLayer({
+  // The fallback style has no font glyphs, so counts are skipped there.
+  if (map.getStyle().glyphs) map.addLayer({
     id: `${group.id}-cluster-count`,
     type: 'symbol',
     source: `${group.id}-source`,
@@ -262,6 +297,8 @@ for (const group of clusterGroups) {
         'get',
         'point_count_abbreviated'
       ],
+      // The OpenFreeMap styles serve this font stack only.
+      'text-font': ['Noto Sans Regular'],
       'text-size': 12,
       'text-allow-overlap': true
     },
@@ -455,12 +492,28 @@ for (const layer of [
 
     return () => {
       controller.abort()
+      window.clearTimeout(styleTimer)
       observer.disconnect()
       map.remove()
       mapRef.current = null
     }
 
   }, [fixedType])
+
+  function flyToRegion(name: string) {
+
+    setRegion(name)
+
+    const match = REGIONS.find(item => item.name === name)
+
+    if (match) {
+      mapRef.current?.flyTo({
+        center: match.focus.center,
+        zoom: match.focus.zoom,
+        essential: true
+      })
+    }
+  }
 
   
 function toggleLayer(id: string) {
@@ -544,6 +597,24 @@ function toggleLayer(id: string) {
 
         ))}
 
+        {isDemo && (
+
+          <select
+            className="region-select"
+            value={region}
+            aria-label="Jump to region"
+            onChange={event => flyToRegion(event.target.value)}
+          >
+            <option value="" disabled>Jump to region…</option>
+            {REGIONS.map(item => (
+              <option key={item.name} value={item.name}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+
+        )}
+
       </div>
 
       {error && (
@@ -561,9 +632,17 @@ function toggleLayer(id: string) {
         className="incident-map"
       />
 
+      {basemapUnavailable && (
+        <p className="map-status">
+          Basemap tiles are unavailable right now, so incidents
+          are shown on a plain background.
+        </p>
+      )}
+
       <p className="map-status">
-        Stored incident records — not necessarily
-        currently active disasters.
+        {isDemo
+          ? 'Historical snapshot records — not current or active disasters.'
+          : 'Stored incident records — not necessarily currently active disasters.'}
       </p>
 
     </div>

@@ -1048,3 +1048,198 @@ nav {
   color: #60a5fa;
 }
 
+
+
+/* Public demo (VITE_DEMO_MODE) */
+
+.status-dot.demo {
+  background: #60a5fa;
+}
+
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  background: #111923;
+  border: 1px solid #25303f;
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin-bottom: 20px;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.demo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.demo-links {
+  display: inline-flex;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.demo-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #60a5fa;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.demo-links a:hover {
+  text-decoration: underline;
+}
+
+.walkthrough-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+}
+
+.walkthrough-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.walkthrough-heading span {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.walkthrough-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.walkthrough-steps button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #192330;
+  border: 1px solid #2a384a;
+  border-radius: 6px;
+  color: #cbd5e1;
+  font-size: 12px;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.walkthrough-steps button:hover {
+  border-color: #60a5fa;
+  background: #243347;
+}
+
+.walkthrough-steps button span {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #1b2c41;
+  color: #93c5fd;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.region-select {
+  margin-left: auto;
+  background: #192330;
+  color: #cbd5e1;
+  border: 1px solid #2a384a;
+  border-radius: 5px;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+
+.assistant-examples {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #0c131c;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.assistant-examples > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.assistant-example-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.footer-sources {
+  display: block;
+  margin-top: 6px;
+}
+
+@media (max-width: 700px) {
+
+  .demo-links {
+    margin-left: 0;
+  }
+
+  .region-select {
+    margin-left: 0;
+  }
+
+}
+
+
+/* Compact navigation on phones: keep incident data in the first screen */
+
+@media (max-width: 700px) {
+
+  .sidebar {
+    padding: 14px 12px 10px;
+  }
+
+  .brand {
+    padding: 0 4px 12px;
+  }
+
+  .nav-label,
+  .sidebar-footer {
+    display: none;
+  }
+
+  nav {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+  }
+
+  .nav-item {
+    flex: 0 0 auto;
+    padding: 9px 12px;
+    white-space: nowrap;
+  }
+
+}

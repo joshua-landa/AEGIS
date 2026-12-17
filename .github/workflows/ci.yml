@@ -108,6 +108,18 @@ jobs:
       - name: Scan frontend dependencies
         run: npm audit --audit-level=high
 
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Test frontend data sources
+        run: npm test
+
       - name: Build frontend
         run: npm run build
+
+      - name: Build public demo
+        run: npm run build:demo
+
+      - name: Check public demo bundle
+        run: npm run check:bundle
 

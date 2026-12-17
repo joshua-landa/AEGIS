@@ -1,9 +1,12 @@
-import { API_URL } from './config'
+import { dataSource, isDemo, PROJECT_LINKS } from './data'
+import type { SnapshotInfo, Statistics } from './data/types'
 import Assistant from './Assistant'
 import HistoricalAnalytics from './HistoricalAnalytics'
 import IncidentTable from './IncidentTable'
 import PriorityFeed from './PriorityFeed'
 import IncidentMap from './IncidentMap'
+import { REGIONS } from './mapRegions'
+import type { MapFocus } from './mapRegions'
 import { useEffect, useState } from 'react'
 import {
   Shield,
@@ -15,18 +18,29 @@ import {
   AlertTriangle,
   BrainCircuit,
   Database,
-  RefreshCw
+  RefreshCw,
+  RotateCcw,
+  History as HistoryIcon,
+  ExternalLink,
+  Compass
 } from 'lucide-react'
 
 import './App.css'
 
 
 
-interface Statistics {
-  total: number
-  earthquakes: number
-  weather: number
-  wildfires: number
+interface Scenario {
+  search: string
+  focus?: MapFocus
+}
+
+function formatSnapshotDate(value: string) {
+  return new Date(value).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC'
+  })
 }
 
 const navigation = [
@@ -50,6 +64,18 @@ function App() {
   const [activePage, setActivePage] = useState('Overview')
   const [lastUpdated, setLastUpdated] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [snapshot, setSnapshot] =
+    useState<SnapshotInfo | null>(null)
+  const [scenario, setScenario] =
+    useState<Scenario | null>(null)
+
+  // Remounting the data panels resets their filters (demo "Reset view").
+  const viewKey = isDemo ? refreshKey : 0
+
+  function openPage(name: string, nextScenario: Scenario | null = null) {
+    setScenario(nextScenario)
+    setActivePage(name)
+  }
 
   async function loadData() {
 
@@ -58,21 +84,16 @@ function App() {
 
     try {
 
-      const [statsResponse, healthResponse] =
+      const [stats, databaseConnected, snapshotInfo] =
         await Promise.all([
-          fetch(`${API_URL}/statistics`),
-          fetch(`${API_URL}/health`)
+          dataSource.getStatistics(),
+          dataSource.getDatabaseConnected(),
+          dataSource.getSnapshotInfo()
         ])
 
-      if (!statsResponse.ok || !healthResponse.ok) {
-        throw new Error('Backend unavailable')
-      }
-
-      const stats = await statsResponse.json()
-      const health = await healthResponse.json()
-
       setStatistics(stats)
-      setConnected(health.database === 'connected')
+      setConnected(databaseConnected)
+      setSnapshot(snapshotInfo)
 
       setLastUpdated(
         new Date().toLocaleTimeString()
@@ -81,7 +102,11 @@ function App() {
     } catch {
 
       setConnected(false)
-      setError('Unable to connect to the AEGIS backend.')
+      setError(
+        isDemo
+          ? 'Unable to load the demo dataset. Please reload the page.'
+          : 'Unable to connect to the AEGIS backend.'
+      )
 
     } finally {
 
@@ -147,7 +172,7 @@ function App() {
                   ? 'nav-item active'
                   : 'nav-item'
               }
-              onClick={() => setActivePage(name)}
+              onClick={() => openPage(name)}
             >
               <Icon size={18} />
               {name}
@@ -157,6 +182,15 @@ function App() {
         </nav>
 
         <div className="sidebar-footer">
+
+          {isDemo ? (
+
+            <div className="connection-status">
+              <span className="status-dot demo" />
+              DEMO • HISTORICAL DATA
+            </div>
+
+          ) : (
 
           <div className="connection-status">
             <span
@@ -171,6 +205,8 @@ function App() {
               ? 'SYSTEM ONLINE'
               : 'SYSTEM OFFLINE'}
           </div>
+
+          )}
 
           <span className="version">
             AEGIS v1.0.0
@@ -196,6 +232,21 @@ function App() {
             </p>
           </div>
 
+          {isDemo ? (
+
+            <button
+              className="refresh-button"
+              onClick={() => {
+                setScenario(null)
+                setRefreshKey(previous => previous + 1)
+              }}
+            >
+              <RotateCcw size={16} />
+              Reset view
+            </button>
+
+          ) : (
+
           <button
             className="refresh-button"
             onClick={() => {
@@ -208,7 +259,39 @@ function App() {
             {loading ? 'Loading...' : 'Refresh Data'}
           </button>
 
+          )}
+
         </header>
+
+        {isDemo && (
+
+          <div className="demo-banner" role="note">
+
+            <span className="demo-badge">
+              <HistoryIcon size={14} />
+              Interactive Demo • Historical Data
+            </span>
+
+            <span>
+              {snapshot
+                ? `Snapshot of ${formatSnapshotDate(snapshot.generatedAt)}. `
+                : 'Historical snapshot. '}
+              Educational use only — not live or official
+              emergency information.
+            </span>
+
+            <span className="demo-links">
+              <a href={PROJECT_LINKS.caseStudy} target="_blank" rel="noreferrer">
+                Case study <ExternalLink size={12} />
+              </a>
+              <a href={PROJECT_LINKS.repository} target="_blank" rel="noreferrer">
+                Source code <ExternalLink size={12} />
+              </a>
+            </span>
+
+          </div>
+
+        )}
 
         {error && (
           <div className="error-message">{error}</div>
@@ -240,7 +323,9 @@ function App() {
                     </div>
 
                     <div className="metric-description">
-                      PostgreSQL records
+                      {isDemo
+                        ? 'Snapshot records'
+                        : 'PostgreSQL records'}
                     </div>
 
                   </div>
@@ -249,6 +334,46 @@ function App() {
               )}
 
             </section>
+
+            {isDemo && (
+
+              <section className="panel walkthrough-panel">
+
+                <div className="walkthrough-heading">
+                  <Compass size={16} />
+                  <strong>Suggested investigation</strong>
+                  <span>Optional, about a minute</span>
+                </div>
+
+                <div className="walkthrough-steps">
+
+                  <button onClick={() => openPage('Priority Feed')}>
+                    <span>1</span>
+                    Review the highest-priority incidents
+                  </button>
+
+                  <button
+                    onClick={() => openPage('Earthquakes', {
+                      search: 'Alaska',
+                      focus: REGIONS.find(
+                        region => region.name === 'Alaska & Aleutians'
+                      )?.focus
+                    })}
+                  >
+                    <span>2</span>
+                    Investigate earthquakes in Alaska
+                  </button>
+
+                  <button onClick={() => openPage('AI Assistant')}>
+                    <span>3</span>
+                    Compare regions in an example report
+                  </button>
+
+                </div>
+
+              </section>
+
+            )}
 
             <section className="operations-grid">
 
@@ -269,7 +394,7 @@ function App() {
                   <h3>Priority Incident Feed</h3>
                 </div>
 
-                <PriorityFeed />
+                <PriorityFeed key={`overview-priority-${viewKey}`} />
 
               </div>
 
@@ -279,12 +404,53 @@ function App() {
 
   <div className="panel-heading">
     <h3>Incident Intelligence</h3>
-    <span>DATABASE RECORDS</span>
+    <span>{isDemo ? 'SNAPSHOT RECORDS' : 'DATABASE RECORDS'}</span>
   </div>
 
-  <IncidentTable />
+  <IncidentTable key={`overview-table-${viewKey}`} />
 
 </section>
+
+            {isDemo ? (
+
+            <section className="panel system-panel">
+
+              <h3>Demo Data Source</h3>
+
+              <div className="system-row">
+                <span>Data</span>
+                <span>Static historical snapshot</span>
+              </div>
+
+              <div className="system-row">
+                <span>Snapshot date</span>
+                <span>
+                  {snapshot ? formatSnapshotDate(snapshot.generatedAt) : '—'}
+                </span>
+              </div>
+
+              <div className="system-row">
+                <span>Records in demo</span>
+                <span>
+                  {snapshot
+                    ? `${snapshot.sampleTotal.toLocaleString()} of ${snapshot.databaseTotal.toLocaleString()} stored`
+                    : '—'}
+                </span>
+              </div>
+
+              <div className="system-row">
+                <span>Sources</span>
+                <span>USGS · NOAA/NWS · NASA EONET</span>
+              </div>
+
+              <div className="system-row">
+                <span>Full deployment</span>
+                <span>FastAPI, PostgreSQL and local AI — restricted access</span>
+              </div>
+
+            </section>
+
+            ) : (
 
             <section className="panel system-panel">
 
@@ -311,6 +477,8 @@ function App() {
 
             </section>
 
+            )}
+
           </>
 
         
@@ -324,13 +492,15 @@ function App() {
     </div>
 
     <IncidentMap
-  key={`earthquake-map-${refreshKey}`}
+  key={`earthquake-map-${refreshKey}-${scenario?.search ?? ''}`}
   fixedType="Earthquake"
+  focus={scenario?.focus}
 />
 
     <IncidentTable
-      key="earthquakes"
+      key={`earthquakes-${viewKey}-${scenario?.search ?? ''}`}
       fixedType="Earthquake"
+      initialSearch={scenario?.search}
     />
   </section>
 
@@ -348,7 +518,7 @@ function App() {
 />
 
     <IncidentTable
-      key="weather"
+      key={`weather-${viewKey}`}
       fixedType="Weather"
     />
   </section>
@@ -367,7 +537,7 @@ function App() {
 />
 
     <IncidentTable
-      key="wildfires"
+      key={`wildfires-${viewKey}`}
       fixedType="Wildfire"
     />
   </section>
@@ -377,16 +547,16 @@ function App() {
 
   <>
 
-    <HistoricalAnalytics />
+    <HistoricalAnalytics key={`analytics-${viewKey}`} />
 
     <section className="panel">
 
       <div className="panel-heading">
         <h3>Historical Incident Records</h3>
-        <span>POSTGRESQL ARCHIVE</span>
+        <span>{isDemo ? 'HISTORICAL SNAPSHOT' : 'POSTGRESQL ARCHIVE'}</span>
       </div>
 
-      <IncidentTable key="historical" />
+      <IncidentTable key={`historical-${viewKey}`} />
 
     </section>
 
@@ -401,18 +571,25 @@ function App() {
       <span>INCIDENT ANALYSIS</span>
     </div>
 
-    <PriorityFeed />
+    <PriorityFeed key={`priority-${viewKey}`} />
   </section>
 
 ) : (
 
-  <Assistant />
+  <Assistant key={`assistant-${viewKey}`} />
 
 )}
 
 
         <footer className="main-footer">
           AEGIS — Educational intelligence prototype
+          {isDemo && (
+            <span className="footer-sources">
+              Incident data: USGS, NOAA/NWS and NASA EONET (U.S. Government
+              public data). Basemap: OpenFreeMap, © OpenMapTiles,
+              © OpenStreetMap contributors.
+            </span>
+          )}
         </footer>
 
       </main>
