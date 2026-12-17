@@ -6,11 +6,57 @@ AEGIS is a full-stack emergency intelligence platform that integrates public ear
 
 The project explores how fragmented public data can be transformed into actionable situational awareness through an integrated software system. It is an educational portfolio project, not an official emergency response or warning service.
 
-## Live Deployment
+**[Launch Interactive Demo](https://demo.joshlanda.com)** · [Case Study](https://joshlanda.com/projects/aegis) · [Full deployment (restricted access)](#full-deployment-restricted-access)
 
-**Live demonstration:** [aegis.joshlanda.com](https://aegis.joshlanda.com)
+## Interactive demo
 
-AEGIS is deployed through Cloudflare Tunnel using a
+[demo.joshlanda.com](https://demo.joshlanda.com) runs the same React dashboard in the browser against a fixed historical snapshot. It needs no account, installation, backend or database, and stays available when the self-hosted deployment is offline.
+
+![AEGIS interactive demo overview](docs/screenshots/demo-overview.png)
+
+| Earthquake search, filters and region shortcuts | Example report calculated from the snapshot |
+| --- | --- |
+| ![Alaska earthquakes in the demo](docs/screenshots/demo-earthquakes.png) | ![Example report in the demo](docs/screenshots/demo-assistant.png) |
+
+What you can do in the demo:
+
+- Explore the map with clustering, zoom, weather zones, incident details and "Jump to region" shortcuts.
+- Search by location or title, and filter by type, event date and priority level. Date ranges count back from the snapshot date, not today's date.
+- Review the priority feed and the historical analytics charts.
+- Open five example reports (strongest earthquakes, Alaska vs. California, wildfire summary, priority explanation, global briefing). They are calculated in your browser from the snapshot and labeled as examples; the demo does not run a language model or accept free-form questions.
+- Follow an optional three-step walkthrough, or reset the view at any time.
+
+### Demo vs. full deployment
+
+| | Interactive demo | Full deployment |
+| --- | --- | --- |
+| Access | Public, no sign-in | Restricted (Cloudflare Access email authentication) |
+| Data | Historical snapshot, December 17, 2026 | Stored records, updated every five minutes |
+| Backend | None; static files on Vercel | FastAPI, PostgreSQL, ingestion worker (Docker Compose) |
+| AI assistant | Five labeled example reports, computed in the browser | Qwen 2.5 7B through Ollama with five database tools |
+| Availability | Independent of the host computer | Depends on the host workstation being online |
+
+### Snapshot
+
+| | |
+| --- | --- |
+| Snapshot taken | December 17, 2026 (21:39 UTC) |
+| Records first seen between | December 14 and December 17, 2026 |
+| Records in the demo | 2,868 of 12,822 stored at export time |
+| Earthquakes | all 1,068 stored records |
+| Weather alerts | 800 of 4,548, stratified by severity; NWS test messages excluded |
+| Fire events | 1,000 of 7,206, stratified by event year |
+| Dataset file | 2.4 MB (about 320 KB compressed in transfer) |
+
+Only explicitly allowlisted public fields are exported: incident type, title, location, severity, magnitude, timestamps, source, geometry and simplified weather-zone outlines. Priority scores are precomputed with the same rules as the API. Sources: [USGS](https://earthquake.usgs.gov/earthquakes/feed/) and the [National Weather Service](https://www.weather.gov/documentation/services-web-api) (U.S. Government public domain) and [NASA EONET](https://eonet.gsfc.nasa.gov/) (NASA open data). Basemap: [OpenFreeMap](https://openfreemap.org/), © OpenMapTiles, data © OpenStreetMap contributors; if the tiles are unavailable, the map falls back to a plain background.
+
+The demo shows historical records only. It is not live, current or official emergency information.
+
+## Full deployment (restricted access)
+
+**Self-hosted deployment:** [aegis.joshlanda.com](https://aegis.joshlanda.com) (restricted access)
+
+The full system is deployed through Cloudflare Tunnel using a
 self-hosted Docker infrastructure.
 
 ### Deployment and Security
@@ -27,8 +73,9 @@ self-hosted Docker infrastructure.
 
 ### Access and Availability
 
-The live demonstration currently requires authorized
-email authentication. Access can be arranged upon request.
+The self-hosted deployment requires authorized email
+authentication. Access can be arranged upon request; the
+[interactive demo](https://demo.joshlanda.com) is open to everyone.
 
 Availability depends on the host workstation being online.
 Visitors currently share a backend rate-limit allowance.
@@ -41,20 +88,21 @@ official emergency response or warning service.
 
 | Metric | Verified development snapshot |
 | --- | ---: |
-| Stored incident records | 10,308 |
-| Automated tests passed | 340 |
-| Backend Python statement coverage | 82.58% |
+| Stored incident records | 12,822 |
+| Backend tests passed | 356 |
+| Backend Python statement coverage | 83.01% |
+| Frontend tests passed (data layer, demo dataset) | 31 |
 | Containerized services | 4 |
 | Public data providers | 3 |
 | Approved AI database tools | 5 |
 | Successful baseline sequential benchmark requests | 80/80 |
 | Geographic transfer size reduction (baseline to warm GZIP) | 95.9% |
 | Mean warm compressed map response | 239.19 ms |
-| Known package vulnerabilities reported in local Python, npm and API-container scans | 0 at time of scan |
+| Known package vulnerabilities reported by `pip-audit` and `npm audit` | 0 at time of scan |
 
-Snapshot: December 15, 2026 (Pacific time). The latest local test run passed 340 tests in 10.92 seconds, covering 820 of 993 measured Python statements under the repository's coverage configuration. The earlier security scans and 78-second successful CI run predate the final map and reporting changes; the updated CI run and dependency scans still need verification. Counts and scan results change over time.
+Snapshot: December 17, 2026 (Pacific time). Tests, coverage and dependency scans were run against a disposable PostgreSQL 17 database seeded the same way as CI, and the GitHub Actions workflow passed on the same commit. The benchmark figures are from the December 15, 2026 runs described under [Performance benchmark](#performance-benchmark). Counts and scan results change over time.
 
-## Dashboard preview
+## Dashboard preview (full deployment)
 
 ![Global operations dashboard](docs/screenshots/overview.png)
 
@@ -105,6 +153,25 @@ flowchart TD
 ```
 
 Docker Compose runs PostgreSQL, FastAPI, the ingestion worker and the Nginx-hosted frontend. Ollama runs separately on the host in the current local deployment.
+
+### Public demo build
+
+The frontend reads all data through one data-source interface (`frontend/src/data`). The standard build uses the API source, which calls the FastAPI endpoints through `/api` exactly as before. The demo build (`npm run build:demo`, which sets `VITE_DEMO_MODE=true`) uses a snapshot source that answers the same queries in the browser from a bundled JSON file. The choice is made at build time, so each bundle contains only the code it uses: the production bundle has no snapshot or demo-only interface, and the demo bundle contains no API client.
+
+```mermaid
+flowchart LR
+    DB[(PostgreSQL)] -->|read-only export, allowlisted fields| EXPORT[scripts/export_demo_dataset.py]
+    EXPORT --> JSON[Snapshot JSON]
+    subgraph Demo build on Vercel
+      JSON --> SNAP[Snapshot data source]
+      SNAP --> UI[Same React components]
+    end
+    subgraph Full deployment
+      UI2[Same React components] --> APISRC[API data source] -->|/api| API[FastAPI] --> DB
+    end
+```
+
+The demo's queries are written to mirror the backend's behavior: the same state-name search rules, priority thresholds, history grouping and map geometry precedence. Frontend unit tests cover these rules; the two implementations are maintained separately. Vercel serves the demo as static files with a restrictive Content Security Policy that allows only the site itself and the map tile server.
 
 ## Data sources
 
@@ -167,6 +234,29 @@ The API startup command initializes tables and provisions the restricted AI read
 
 Stop services with `docker compose down`. Do not add `-v` unless you intend to delete the stored database volume.
 
+### Run the interactive demo locally
+
+The demo needs only Node.js; no Docker, database or model.
+
+```bash
+cd frontend
+npm ci
+npm run dev:demo          # development server
+npm run build:demo        # static build in frontend/dist
+npm run check:bundle      # scan the build for credentials and backend addresses
+```
+
+### Refresh the demo snapshot
+
+With the full deployment's database running and `.env` configured:
+
+```bash
+python scripts/export_demo_dataset.py
+cd frontend && npm test && npm run build:demo && npm run check:bundle
+```
+
+The script reads inside a read-only transaction, exports only allowlisted public fields, and writes `frontend/src/data/demo/snapshot/aegis-demo-dataset.json`. Sampling is deterministic for a given database state (`--seed`, `--weather` and `--wildfires` adjust it). Review the diff, commit the new file and push; Vercel rebuilds the demo from `main`. The snapshot date shown in the demo comes from the file.
+
 ## REST API
 
 | Method | Endpoint | Purpose |
@@ -209,6 +299,17 @@ python -m pytest tests/ --cov=. --cov-report=term-missing --cov-fail-under=80
 ```
 
 GitHub Actions provisions a disposable PostgreSQL instance with synthetic records, runs tests and enforces at least 80% coverage, audits dependencies and compiles the React frontend.
+
+Frontend checks (`cd frontend`):
+
+```bash
+npm run lint
+npm run typecheck
+npm test                  # Vitest: demo queries, data sources, snapshot contents
+npm run build && npm run build:demo && npm run check:bundle
+```
+
+The frontend tests check that the demo answers every view from the snapshot without contacting the backend, that the standard build still calls the API, that relative date filters stay anchored to the snapshot date, that the snapshot contains only allowlisted fields, and that the example reports match the data. CI runs them on every push, along with both builds and the bundle scan.
 
 ## Performance benchmark
 
@@ -270,6 +371,10 @@ AEGIS/
 ├── priority.py                # Experimental scoring
 ├── system_health.py           # Monitoring
 ├── frontend/                  # React application and Nginx
+│   ├── src/data/              # API and snapshot data sources
+│   ├── tests/                 # Vitest frontend tests
+│   └── vercel.json            # Public demo hosting
+├── scripts/export_demo_dataset.py  # Demo snapshot export
 ├── docs/screenshots/           # Dashboard captures
 ├── tests/                     # Unit and integration tests
 ├── .github/workflows/ci.yml    # Continuous integration
@@ -285,5 +390,10 @@ Legacy Streamlit dashboards are retained in the repository from earlier developm
 - Evaluate factual accuracy of open-ended AI answers independently of tool-execution tests. Pattern-based routing does not support every phrasing or date range; regional counts use textual location matching rather than spatial containment. The UI currently labels deterministic reports with the configured Qwen model name.
 - Add production authentication, HTTPS, shared rate limiting, deployment-specific configuration and stronger process isolation before exposing the system publicly.
 - Add browser-level tests and concurrent load testing.
+- The interactive demo is a fixed snapshot: it does not update, and its example reports cover five predefined questions. Its history chart covers only the days the snapshot's records were first stored, and some weather alert onsets fall after the snapshot date. Demo query logic duplicates backend rules in TypeScript and must be kept in step with them.
 
 AEGIS is intended for educational analysis and demonstration only. For safety-critical decisions, consult official emergency authorities and original data providers.
+
+## Development note
+
+AI-assisted development tools were used while building this project.

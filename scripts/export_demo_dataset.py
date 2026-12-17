@@ -17,7 +17,7 @@ Sampling (deterministic for a given database state and seed):
 
 Usage (from the repository root, with the usual DB_* settings in .env):
     python scripts/export_demo_dataset.py
-    python scripts/export_demo_dataset.py --weather 900 --wildfires 1200
+    python scripts/export_demo_dataset.py --weather 900 --wildfires 1200  # larger sample
 """
 
 import argparse
@@ -337,8 +337,8 @@ def export(weather_target, wildfire_target, seed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--weather", type=int, default=900)
-    parser.add_argument("--wildfires", type=int, default=1200)
+    parser.add_argument("--weather", type=int, default=800)
+    parser.add_argument("--wildfires", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
